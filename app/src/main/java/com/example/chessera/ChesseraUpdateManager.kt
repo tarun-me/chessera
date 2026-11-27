@@ -89,6 +89,33 @@ object ChesseraUpdateManager {
         prefs(context).edit().remove(KEY_SKIPPED_TAG).apply()
     }
 
+    /**
+     * Frees storage by deleting leftover downloaded update APKs once installed or stale.
+     */
+    fun cleanupCachedUpdates(context: Context) {
+        try {
+            val updatesDir = File(context.applicationContext.cacheDir, UPDATES_CACHE_DIR)
+            if (!updatesDir.exists()) return
+            val pkgInfo = context.packageManager
+            val children = updatesDir.listFiles() ?: return
+            for (file in children) {
+                if (file.name.endsWith(".part")) {
+                    file.delete()
+                } else if (file.name.endsWith(".apk")) {
+                    val archiveInfo = pkgInfo.getPackageArchiveInfo(file.absolutePath, 0)
+                    val (installedVer, _) = resolveAppVersionInfo(context)
+                    val archiveVer = archiveInfo?.versionName ?: ""
+                    val isOlderOrSame = archiveVer.isNotBlank() && !isRemoteVersionNewer(installedVer, archiveVer)
+                    val isExpired = (System.currentTimeMillis() - file.lastModified()) > 24L * 60L * 60L * 1000L
+                    if (isOlderOrSame || isExpired) {
+                        file.delete()
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     fun normalizeVersion(raw: String): String =
         raw.trim().removePrefix("v").removePrefix("V").substringBefore('-').trim()
 

@@ -1,5 +1,6 @@
 package com.example.chessera;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.media.AudioAttributes;
@@ -9,6 +10,7 @@ import android.media.AudioTrack;
 import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.provider.Settings;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -40,6 +42,7 @@ public class SoundAndSettingsManager {
     private static final String KEY_REDUCE_ANIMATIONS = "reduce_animations_mode";
     private static final String KEY_REDUCE_GLASS_EFFECT = "reduce_glass_effect_mode";
     private static final String KEY_PAUSE_AMBIENT_LIGHTING = "pause_ambient_lighting_mode";
+    private static final String KEY_FIRST_LAUNCH_OPT_DONE = "first_launch_optimization_done";
     private static final String KEY_SELECTED_ENGINE_ID = "selected_chess_engine_id";
     private static final String KEY_MAX_UNLOCKED_PREFIX = "engine_max_unlocked_level_";
     private static final String KEY_SAVED_GAME_USED_UNDO = "saved_game_used_undo";
@@ -119,6 +122,7 @@ public class SoundAndSettingsManager {
         showLegalMoves = prefs.getBoolean(KEY_SHOW_LEGAL_MOVES, true);
         showCoordinates = prefs.getBoolean(KEY_SHOW_COORDINATES, true);
         autoSaveEnabled = prefs.getBoolean(KEY_AUTO_SAVE_ENABLED, true);
+        applyFirstLaunchHardwareDefaultsIfNeeded();
         boolean defaultLowEndDeviceMode = Build.VERSION.SDK_INT <= Build.VERSION_CODES.R;
         lowProcessorAmoledMode = prefs.getBoolean(KEY_LOW_PROCESSOR_AMOLED_MODE, defaultLowEndDeviceMode);
         nothingLightMode = prefs.getBoolean(KEY_NOTHING_LIGHT_MODE, false);
@@ -150,6 +154,55 @@ public class SoundAndSettingsManager {
         if (aiDifficulty > maxAllowed) {
             aiDifficulty = maxAllowed;
         }
+    }
+
+    /**
+     * Runs once on first app launch to tune graphics, blur, and animations to the device's
+     * Android version, RAM tier, and system animator scale without overriding future manual changes.
+     */
+    private void applyFirstLaunchHardwareDefaultsIfNeeded() {
+        if (prefs.getBoolean(KEY_FIRST_LAUNCH_OPT_DONE, false)) {
+            return;
+        }
+        boolean isLowEndOs = Build.VERSION.SDK_INT <= Build.VERSION_CODES.R;
+        boolean isLowRamFlag = false;
+        long totalRamMb = 0L;
+        try {
+            ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                isLowRamFlag = am.isLowRamDevice();
+                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                totalRamMb = mi.totalMem / (1024L * 1024L);
+            }
+        } catch (Exception ignored) {
+        }
+
+        boolean isUnder3GbRam = totalRamMb > 0L && totalRamMb < 3200L;
+        boolean isMidRangeRam = totalRamMb > 0L && totalRamMb <= 4400L;
+        boolean systemAnimationsDisabled = false;
+        try {
+            float scale = Settings.Global.getFloat(
+                    context.getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1.0f
+            );
+            systemAnimationsDisabled = (scale <= 0.0f);
+        } catch (Exception ignored) {
+        }
+
+        SharedPreferences.Editor editor = prefs.edit();
+        if (!prefs.contains(KEY_LOW_PROCESSOR_AMOLED_MODE) && (isLowEndOs || isLowRamFlag || isUnder3GbRam)) {
+            editor.putBoolean(KEY_LOW_PROCESSOR_AMOLED_MODE, true);
+        }
+        if (!prefs.contains(KEY_PAUSE_AMBIENT_LIGHTING) && (isLowEndOs || isLowRamFlag || isMidRangeRam)) {
+            editor.putBoolean(KEY_PAUSE_AMBIENT_LIGHTING, true);
+        }
+        if (!prefs.contains(KEY_REDUCE_ANIMATIONS) && systemAnimationsDisabled) {
+            editor.putBoolean(KEY_REDUCE_ANIMATIONS, true);
+        }
+        editor.putBoolean(KEY_FIRST_LAUNCH_OPT_DONE, true);
+        editor.apply();
     }
 
     public int getMaxUnlockedLevel(String engineId) {

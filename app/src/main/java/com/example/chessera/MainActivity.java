@@ -243,22 +243,26 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        // Preload selected downloadable UCI engine (or Stockfish 19 by default) in background
-        EngineDownloader.EngineSpec initialSpec = EngineDownloader.findEngineById(settingsManager.getSelectedEngineId());
-        if (!initialSpec.isBuiltIn && EngineDownloader.isEngineInstalled(this, initialSpec)) {
-            startStockfishEngine(initialSpec.fileName);
-        } else {
-            EngineDownloader.EngineSpec sf19 = EngineDownloader.findEngineById(EngineDownloader.ENGINE_ID_STOCKFISH_19);
-            if (EngineDownloader.isEngineInstalled(this, sf19)) {
-                startStockfishEngine(sf19.fileName);
+        // Defer heavy background engine WebView/download until after first frame & opening animation settle
+        mainHandler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            fallbackAiExecutor.execute(() -> ChesseraUpdateManager.INSTANCE.cleanupCachedUpdates(this));
+            EngineDownloader.EngineSpec initialSpec = EngineDownloader.findEngineById(settingsManager.getSelectedEngineId());
+            if (!initialSpec.isBuiltIn && EngineDownloader.isEngineInstalled(this, initialSpec)) {
+                startStockfishEngine(initialSpec.fileName);
             } else {
-                uiController.setEngineStatusText("Downloading Stockfish 19...");
-                EngineDownloader.downloadEngine(this, null, () -> {
-                    uiController.setEngineCatalogVersion(uiController.getEngineCatalogVersion() + 1);
+                EngineDownloader.EngineSpec sf19 = EngineDownloader.findEngineById(EngineDownloader.ENGINE_ID_STOCKFISH_19);
+                if (EngineDownloader.isEngineInstalled(this, sf19)) {
                     startStockfishEngine(sf19.fileName);
-                });
+                } else {
+                    uiController.setEngineStatusText("Downloading Stockfish 19...");
+                    EngineDownloader.downloadEngine(this, null, () -> {
+                        uiController.setEngineCatalogVersion(uiController.getEngineCatalogVersion() + 1);
+                        startStockfishEngine(sf19.fileName);
+                    });
+                }
             }
-        }
+        }, 950L);
     }
 
     private void handleSelectChessEngine(String engineId) {
