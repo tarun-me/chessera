@@ -1,0 +1,1783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Chessera 3D Board</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent !important;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: transparent !important;
+  }
+</style>
+<!-- Loaded offline from user-downloaded filesDir/board3d/ pack -->
+<script src="three.min.js"></script>
+<script src="OrbitControls.js"></script>
+</head>
+<body>
+<script>
+(function () {
+  'use strict';
+
+  function bootScene() {
+    if (typeof THREE === 'undefined' || typeof THREE.OrbitControls === 'undefined') {
+      setTimeout(bootScene, 40);
+      return;
+    }
+
+    // =========================================================================
+    // 1. RENDERER, TRANSPARENT SCENE & STUDIO SOFTBOX ENVIRONMENT
+    // =========================================================================
+    var renderer = new THREE.WebGLRenderer({
+      alpha: true,
+      antialias: true,
+      powerPreference: 'high-performance',
+      premultipliedAlpha: true
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setClearColor(0x000000, 0);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.92;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    var scene = new THREE.Scene();
+    scene.background = null;
+
+    // Build a directional, contrast-rich procedural studio softbox environment map
+    function createStudioEnvironment() {
+      var envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x0c0e13);
+
+      // Off-center warm studio key softbox (creates distinct light vs. shadow sides on ivory)
+      var topSoftbox = new THREE.Mesh(
+        new THREE.PlaneGeometry(8.5, 8.5),
+        new THREE.MeshBasicMaterial({ color: 0xd8ccb8, side: THREE.DoubleSide })
+      );
+      topSoftbox.position.set(5.5, 10.5, 4.0);
+      topSoftbox.lookAt(0, 0, 0);
+      envScene.add(topSoftbox);
+
+      // Restrained cool left shadow-side bounce (keeps shadows deep & sculptural)
+      var leftFillCard = new THREE.Mesh(
+        new THREE.PlaneGeometry(8, 5.5),
+        new THREE.MeshBasicMaterial({ color: 0x445066, side: THREE.DoubleSide })
+      );
+      leftFillCard.position.set(-12, 5.0, 0.5);
+      leftFillCard.rotation.y = Math.PI / 2;
+      envScene.add(leftFillCard);
+
+      // Narrow rear studio rim strip (crisp catchlight separating obsidian pieces from dark squares)
+      var backRimStrip = new THREE.Mesh(
+        new THREE.PlaneGeometry(13, 2.4),
+        new THREE.MeshBasicMaterial({ color: 0xa8b4c8, side: THREE.DoubleSide })
+      );
+      backRimStrip.position.set(0, 5.8, -12.5);
+      envScene.add(backRimStrip);
+
+      // Subtle warm right bounce
+      var rightBounce = new THREE.Mesh(
+        new THREE.PlaneGeometry(7, 4.5),
+        new THREE.MeshBasicMaterial({ color: 0x4f483e, side: THREE.DoubleSide })
+      );
+      rightBounce.position.set(12, 4.0, 2.5);
+      rightBounce.rotation.y = -Math.PI / 2;
+      envScene.add(rightBounce);
+
+      var pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      var rt = pmrem.fromScene(envScene, 0.045);
+      pmrem.dispose();
+      return rt.texture;
+    }
+
+    scene.environment = createStudioEnvironment();
+
+    // Calibrated High-Contrast Studio Light Rig (Side Key + Restrained Fill + Subtle Rim)
+    var hemiLight = new THREE.HemisphereLight(0xd4d8e0, 0x161412, 0.18);
+    scene.add(hemiLight);
+
+    var keyLight = new THREE.DirectionalLight(0xfff0d8, 1.48);
+    keyLight.position.set(7.6, 9.6, 5.4);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.camera.near = 2.0;
+    keyLight.shadow.camera.far = 28.0;
+    keyLight.shadow.camera.left = -6.5;
+    keyLight.shadow.camera.right = 6.5;
+    keyLight.shadow.camera.top = 6.5;
+    keyLight.shadow.camera.bottom = -6.5;
+    keyLight.shadow.bias = -0.00035;
+    keyLight.shadow.normalBias = 0.022;
+    keyLight.shadow.radius = 2.4;
+    scene.add(keyLight);
+
+    var fillLight = new THREE.DirectionalLight(0x8da4c2, 0.22);
+    fillLight.position.set(-7.5, 6.2, -2.5);
+    scene.add(fillLight);
+
+    var rimLight = new THREE.DirectionalLight(0xdce4f0, 0.36);
+    rimLight.position.set(-1.5, 5.4, -10.2);
+    scene.add(rimLight);
+
+    // =========================================================================
+    // 2. CAMERA & DAMPED ORBITCONTROLS (ADAPTIVE LANDSCAPE & PORTRAIT FRAMING)
+    // =========================================================================
+    var camera = new THREE.PerspectiveCamera(34, window.innerWidth / Math.max(window.innerHeight, 1), 0.1, 80);
+
+    var controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.075;
+    controls.enablePan = false;
+    controls.rotateSpeed = 0.72;
+    controls.zoomSpeed = 0.85;
+    controls.minPolarAngle = 0.25;
+    controls.maxPolarAngle = 1.26;
+    controls.target.set(0, 0.12, 0);
+
+    var lastAspectIsLandscape = (window.innerWidth > window.innerHeight);
+
+    function computeDefaultCameraSpec() {
+      var w = Math.max(window.innerWidth, 1);
+      var h = Math.max(window.innerHeight, 1);
+      var aspect = w / h;
+      var isLandscape = aspect > 1.05;
+      var polar = isLandscape ? 0.78 : 0.74;
+
+      var vFovRad = THREE.MathUtils.degToRad(camera.fov);
+      var hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
+
+      // Account for perspective foreshortening of the front corners + tall King height
+      var halfWidth = 4.65;
+      var frontHalfDepth = 4.65 * Math.sin(polar);
+      var projectedHalfHeight = 4.65 * Math.cos(polar) + 0.85 * Math.sin(polar);
+
+      var widthMargin = isLandscape ? 1.12 : 1.16;
+      var heightMargin = isLandscape ? 1.18 : 1.15;
+
+      var distForWidth = (halfWidth * widthMargin) / Math.tan(hFovRad / 2) + frontHalfDepth * 0.65;
+      var distForHeight = (projectedHalfHeight * heightMargin) / Math.tan(vFovRad / 2) + frontHalfDepth * 0.45;
+      var dist = Math.max(distForWidth, distForHeight);
+      dist = Math.max(9.8, Math.min(26.5, dist));
+
+      return { dist: dist, polar: polar, isLandscape: isLandscape };
+    }
+
+    var cameraAnim = null;
+    var activeTurnSide = 'w'; // 'w' = White (Player 1), 'b' = Black (Player 2)
+    var isFaceToFaceBlackView = false; // True when camera tilted over top to face friend across the phone
+    var cameraLocked = false; // Controlled by "Lock 3D Camera" setting (default false = free orbit)
+
+    // Interactive free-orbit state when resting in inverted Face-to-Face Black view
+    var f2fPhi = -0.78;
+    var f2fAz = 0.0;
+    var f2fRadius = 13.0;
+    var f2fTargetY = 0.14;
+    var f2fVelAz = 0.0;
+    var f2fVelPhi = 0.0;
+
+    function updateControlsEnabled() {
+      var inF2FAnim = !!(cameraAnim && cameraAnim.mode === 'faceToFace');
+      controls.enabled = !touchLocked && !cameraLocked && !isFaceToFaceBlackView && !inF2FAnim;
+    }
+
+    function targetAzimuthForSide(side) {
+      return side === 'b' ? Math.PI : 0;
+    }
+
+    // Positions camera in the pure vertical Y-Z plane (board never spins sideways).
+    // phi > 0 faces Player 1 (bottom of phone); phi = 0 is straight overhead;
+    // phi < 0 tilts over the top so Player 2 sitting across from you sees the 3D board right-side up!
+    function applyFaceToFacePose(radius, phi, targetY, azBlend) {
+      var sinP = Math.sin(phi);
+      var cosP = Math.cos(phi);
+      var zFlat = radius * sinP;
+      var xOff = 0;
+      var zOff = zFlat;
+      if (azBlend && Math.abs(azBlend) > 0.0001) {
+        xOff = Math.sin(azBlend) * zFlat;
+        zOff = Math.cos(azBlend) * zFlat;
+      }
+      camera.position.set(xOff, targetY + radius * cosP, zOff);
+      var ux = (azBlend && Math.abs(azBlend) > 0.0001) ? -Math.sin(azBlend) * cosP : 0;
+      var uz = (azBlend && Math.abs(azBlend) > 0.0001) ? -Math.cos(azBlend) * cosP : -cosP;
+      camera.up.set(ux, sinP, uz).normalize();
+      camera.lookAt(0, targetY, 0);
+    }
+
+    function resetCamera(instant) {
+      var spec = computeDefaultCameraSpec();
+      var dist = spec.dist;
+      var polar = spec.polar;
+      lastAspectIsLandscape = spec.isLandscape;
+      var targetY = spec.isLandscape ? 0.16 : 0.10;
+      controls.minDistance = Math.max(6.8, dist * 0.58);
+      controls.maxDistance = Math.min(32.0, dist * 1.52);
+
+      if (isFaceToFaceBlackView) {
+        cameraAnim = null;
+        f2fPhi = -polar;
+        f2fAz = 0.0;
+        f2fRadius = dist;
+        f2fTargetY = targetY;
+        f2fVelAz = 0.0;
+        f2fVelPhi = 0.0;
+        updateControlsEnabled();
+        applyFaceToFacePose(f2fRadius, f2fPhi, f2fTargetY, f2fAz);
+        return;
+      }
+
+      camera.up.set(0, 1, 0);
+      updateControlsEnabled();
+      var az = targetAzimuthForSide(activeTurnSide);
+      var targetPos = new THREE.Vector3().setFromSphericalCoords(dist, polar, az);
+      targetPos.y += targetY;
+
+      if (instant) {
+        cameraAnim = null;
+        camera.position.copy(targetPos);
+        controls.target.set(0, targetY, 0);
+        controls.update();
+      } else {
+        cameraAnim = {
+          mode: 'linear',
+          startTime: performance.now(),
+          duration: 460,
+          fromPos: camera.position.clone(),
+          toPos: targetPos,
+          targetY: targetY
+        };
+      }
+    }
+
+    // Smooth PvP turn camera transition supporting 3 modes:
+    // - mode 0 = Back & Forth (+180 deg / -180 deg horizontal orbit, default)
+    // - mode 1 = One-Way Spin (+180 deg / +180 deg continuous horizontal orbit)
+    // - mode 2 = Face-to-Face Tabletop Tilt (board never rotates; camera swings smoothly straight
+    //            over the top of the chessboard so the friend sitting across from you sees it upright!)
+    function setCameraForTurn(isWhiteTurn, instant, rotationMode) {
+      var newSide = isWhiteTurn ? 'w' : 'b';
+      activeTurnSide = newSide;
+      var mode = (rotationMode === 1 || rotationMode === 2) ? rotationMode : 0;
+
+      var spec = computeDefaultCameraSpec();
+      var targetY = spec.isLandscape ? 0.16 : 0.10;
+      var endRadius = spec.dist;
+      var endPolar = spec.polar;
+
+      // MODE 2: FACE-TO-FACE OVER-THE-TOP TABLETOP TILT (Friend sitting across from you)
+      if (mode === 2) {
+        var targetPhi = isWhiteTurn ? endPolar : -endPolar;
+        if (instant) {
+          cameraAnim = null;
+          isFaceToFaceBlackView = !isWhiteTurn;
+          if (isFaceToFaceBlackView) {
+            f2fPhi = targetPhi;
+            f2fAz = 0.0;
+            f2fRadius = endRadius;
+            f2fTargetY = targetY;
+            f2fVelAz = 0.0;
+            f2fVelPhi = 0.0;
+            updateControlsEnabled();
+            applyFaceToFacePose(f2fRadius, f2fPhi, f2fTargetY, f2fAz);
+          } else {
+            camera.up.set(0, 1, 0);
+            var wPos = new THREE.Vector3().setFromSphericalCoords(endRadius, endPolar, 0);
+            wPos.y += targetY;
+            camera.position.copy(wPos);
+            controls.target.set(0, targetY, 0);
+            updateControlsEnabled();
+            controls.update();
+          }
+          return;
+        }
+
+        // Determine current signed vertical tilt angle phi & azimuth
+        var curOffsetF = camera.position.clone().sub(new THREE.Vector3(0, targetY, 0));
+        var startRadiusF = Math.max(6.8, curOffsetF.length());
+        var startPhi;
+        var startAz = 0;
+        if (isFaceToFaceBlackView) {
+          startPhi = f2fPhi;
+          startAz = f2fAz;
+          f2fVelAz = 0;
+          f2fVelPhi = 0;
+        } else {
+          var sphF = new THREE.Spherical().setFromVector3(curOffsetF);
+          startPhi = Math.max(0.14, Math.min(1.26, sphF.phi));
+          startAz = sphF.theta;
+        }
+        while (startAz > Math.PI) startAz -= Math.PI * 2;
+        while (startAz < -Math.PI) startAz += Math.PI * 2;
+
+        if (Math.abs(startPhi - targetPhi) < 0.15 && Math.abs(startAz) < 0.15) {
+          return;
+        }
+
+        cameraAnim = {
+          mode: 'faceToFace',
+          startTime: performance.now() + 300, // Let piece move land cleanly first
+          duration: 940,
+          startRadius: startRadiusF,
+          endRadius: endRadius,
+          startPhi: startPhi,
+          endPhi: targetPhi,
+          startAz: startAz,
+          endIsBlackView: !isWhiteTurn,
+          targetY: targetY
+        };
+        updateControlsEnabled();
+        return;
+      }
+
+      // MODES 0 & 1: HORIZONTAL ORBIT (Back & Forth OR One-Way Spin)
+      isFaceToFaceBlackView = false;
+      camera.up.set(0, 1, 0);
+      updateControlsEnabled();
+
+      var endTheta = targetAzimuthForSide(newSide);
+      if (instant) {
+        cameraAnim = null;
+        var pos = new THREE.Vector3().setFromSphericalCoords(endRadius, endPolar, endTheta);
+        pos.y += targetY;
+        camera.position.copy(pos);
+        controls.target.set(0, targetY, 0);
+        controls.update();
+        return;
+      }
+
+      var curOffset = camera.position.clone().sub(controls.target);
+      var sph = new THREE.Spherical().setFromVector3(curOffset);
+      var startRadius = Math.max(6.8, sph.radius);
+      var startPolar = Math.max(0.14, Math.min(1.26, sph.phi));
+      var startTheta = sph.theta;
+
+      var rawDiff = endTheta - startTheta;
+      while (rawDiff > Math.PI) rawDiff -= Math.PI * 2;
+      while (rawDiff < -Math.PI) rawDiff += Math.PI * 2;
+      if (Math.abs(rawDiff) < 0.18 && Math.abs(startPolar - endPolar) < 0.18) {
+        return;
+      }
+
+      var deltaTheta;
+      if (mode === 1) {
+        // One-Way Spin (+180, +180, +180...): continuous same-direction clockwise turn
+        deltaTheta = endTheta - startTheta;
+        while (deltaTheta <= 0.15) deltaTheta += Math.PI * 2;
+        while (deltaTheta > Math.PI * 2 + 0.15) deltaTheta -= Math.PI * 2;
+      } else {
+        // Back & Forth (+180 then -180): White -> Black goes +PI, Black -> White reverses -PI
+        var normStart = startTheta;
+        if (normStart < -0.25) normStart += Math.PI * 2;
+        if (newSide === 'b') {
+          deltaTheta = Math.PI - normStart;
+          if (Math.abs(deltaTheta) < 0.15) deltaTheta = Math.PI;
+        } else {
+          deltaTheta = -normStart;
+          if (deltaTheta > -0.15) deltaTheta -= Math.PI * 2;
+          if (deltaTheta < -Math.PI * 1.6) deltaTheta += Math.PI * 2;
+        }
+      }
+
+      cameraAnim = {
+        mode: 'orbit',
+        startTime: performance.now() + 310, // Wait for piece parabolic move to land cleanly
+        duration: 840,
+        startRadius: startRadius,
+        endRadius: endRadius,
+        startPolar: startPolar,
+        endPolar: endPolar,
+        startTheta: startTheta,
+        deltaTheta: deltaTheta,
+        targetY: targetY
+      };
+    }
+
+    // Subtle aerial arrival swoop played right after switching from 2D into 3D
+    function playIntroSwoop() {
+      var spec = computeDefaultCameraSpec();
+      var targetY = spec.isLandscape ? 0.16 : 0.10;
+      if (isFaceToFaceBlackView) {
+        controls.enabled = false;
+        applyFaceToFacePose(spec.dist * 1.12, -Math.max(0.32, spec.polar * 0.60), targetY, 0);
+        cameraAnim = {
+          mode: 'faceToFace',
+          startTime: performance.now() + 40,
+          duration: 520,
+          startRadius: spec.dist * 1.12,
+          endRadius: spec.dist,
+          startPhi: -Math.max(0.32, spec.polar * 0.60),
+          endPhi: -spec.polar,
+          startAz: 0,
+          endIsBlackView: true,
+          targetY: targetY
+        };
+        return;
+      }
+
+      var az = targetAzimuthForSide(activeTurnSide);
+      var startPos = new THREE.Vector3().setFromSphericalCoords(spec.dist * 1.14, Math.max(0.32, spec.polar * 0.60), az);
+      startPos.y += targetY;
+      var endPos = new THREE.Vector3().setFromSphericalCoords(spec.dist, spec.polar, az);
+      endPos.y += targetY;
+
+      camera.up.set(0, 1, 0);
+      camera.position.copy(startPos);
+      controls.target.set(0, targetY, 0);
+      controls.update();
+
+      cameraAnim = {
+        mode: 'linear',
+        startTime: performance.now() + 40,
+        duration: 540,
+        fromPos: startPos,
+        toPos: endPos,
+        targetY: targetY
+      };
+    }
+
+    resetCamera(true);
+
+    // =========================================================================
+    // 3. ARCHITECTURAL BOARD, BEVELED TILES & ENGRAVED COORDINATES
+    // =========================================================================
+    var SQ = 1.0;
+    var BOARD_TOP_Y = 0.14;
+    var boardGroup = new THREE.Group();
+    scene.add(boardGroup);
+
+    function boardToWorld(row, col) {
+      return new THREE.Vector3((col - 3.5) * SQ, BOARD_TOP_Y, (row - 3.5) * SQ);
+    }
+
+    // Outer anodized graphite chassis + slim beveled inner frame
+    var frameMat = new THREE.MeshPhysicalMaterial({
+      color: 0x181b22,
+      roughness: 0.44,
+      metalness: 0.30,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.42,
+      envMapIntensity: 0.42
+    });
+
+    var innerBezelMat = new THREE.MeshPhysicalMaterial({
+      color: 0x262b35,
+      roughness: 0.34,
+      metalness: 0.38,
+      clearcoat: 0.24,
+      clearcoatRoughness: 0.32,
+      envMapIntensity: 0.48
+    });
+
+    function createRoundedRectShape(width, height, radius) {
+      var s = new THREE.Shape();
+      var hw = width / 2, hh = height / 2;
+      s.moveTo(-hw + radius, -hh);
+      s.lineTo(hw - radius, -hh);
+      s.quadraticCurveTo(hw, -hh, hw, -hh + radius);
+      s.lineTo(hw, hh - radius);
+      s.quadraticCurveTo(hw, hh, hw - radius, hh);
+      s.lineTo(-hw + radius, hh);
+      s.quadraticCurveTo(-hw, hh, -hw, hh - radius);
+      s.lineTo(-hw, -hh + radius);
+      s.quadraticCurveTo(-hw, -hh, -hw + radius, -hh);
+      return s;
+    }
+
+    // Main weighted board base slab
+    var baseGeo = new THREE.ExtrudeGeometry(createRoundedRectShape(8.92, 8.92, 0.28), {
+      depth: 0.28,
+      bevelEnabled: true,
+      bevelThickness: 0.04,
+      bevelSize: 0.04,
+      bevelSegments: 4
+    });
+    baseGeo.rotateX(Math.PI / 2);
+    var baseMesh = new THREE.Mesh(baseGeo, frameMat);
+    baseMesh.position.y = 0.09;
+    baseMesh.receiveShadow = true;
+    baseMesh.castShadow = true;
+    boardGroup.add(baseMesh);
+
+    // Slim architectural trim collar around the 8x8 playing field
+    var trimShape = createRoundedRectShape(8.16, 8.16, 0.08);
+    var trimHole = createRoundedRectShape(7.98, 7.98, 0.02);
+    trimShape.holes.push(trimHole);
+    var trimGeo = new THREE.ExtrudeGeometry(trimShape, {
+      depth: 0.03,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 2
+    });
+    trimGeo.rotateX(Math.PI / 2);
+    var trimMesh = new THREE.Mesh(trimGeo, innerBezelMat);
+    trimMesh.position.y = BOARD_TOP_Y + 0.012;
+    trimMesh.receiveShadow = true;
+    boardGroup.add(trimMesh);
+
+    // Soft contact ground shadow plane (transparent shadow catcher under board)
+    var shadowCatcher = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 18),
+      new THREE.ShadowMaterial({ opacity: 0.28 })
+    );
+    shadowCatcher.rotation.x = -Math.PI / 2;
+    shadowCatcher.position.y = -0.23;
+    shadowCatcher.receiveShadow = true;
+    boardGroup.add(shadowCatcher);
+
+    // Calibrated Satin Mineral & Deep Smoked Slate Square Materials (high piece contrast)
+    var lightSquareMat = new THREE.MeshPhysicalMaterial({
+      color: 0xc9c2b4,
+      roughness: 0.42,
+      metalness: 0.02,
+      clearcoat: 0.12,
+      clearcoatRoughness: 0.38,
+      envMapIntensity: 0.32
+    });
+
+    var darkSquareMat = new THREE.MeshPhysicalMaterial({
+      color: 0x313846,
+      roughness: 0.34,
+      metalness: 0.08,
+      clearcoat: 0.22,
+      clearcoatRoughness: 0.28,
+      envMapIntensity: 0.38
+    });
+
+    // Beveled individual tile geometry
+    var tileGeo = new THREE.ExtrudeGeometry(createRoundedRectShape(0.955, 0.955, 0.035), {
+      depth: 0.055,
+      bevelEnabled: true,
+      bevelThickness: 0.016,
+      bevelSize: 0.016,
+      bevelSegments: 2
+    });
+    tileGeo.rotateX(Math.PI / 2);
+
+    var tileMeshes = [];
+    var tileGrid = [];
+    for (var r = 0; r < 8; r++) {
+      tileGrid[r] = [];
+      for (var c = 0; c < 8; c++) {
+        var isLight = ((r + c) % 2 === 0);
+        var tile = new THREE.Mesh(tileGeo, isLight ? lightSquareMat : darkSquareMat);
+        tile.position.set((c - 3.5) * SQ, BOARD_TOP_Y - 0.016, (r - 3.5) * SQ);
+        tile.receiveShadow = true;
+        tile.userData = { isTile: true, row: r, col: c };
+        boardGroup.add(tile);
+        tileMeshes.push(tile);
+        tileGrid[r][c] = tile;
+      }
+    }
+
+    // Subtle Engraved Rank (1-8) and File (a-h) Labels on the Inner Frame Edge
+    function addBoardCoordinates() {
+      var files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+      var ranks = ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+      function makeStripTexture(labels) {
+        var canvas = document.createElement('canvas');
+        canvas.width = 1024;
+        canvas.height = 96;
+        var ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'rgba(214, 218, 226, 0.62)';
+        ctx.font = '600 40px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        var step = canvas.width / 8;
+        for (var i = 0; i < 8; i++) {
+          ctx.fillText(labels[i], step * i + step * 0.5, canvas.height * 0.52);
+        }
+        var tex = new THREE.CanvasTexture(canvas);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 4;
+        return tex;
+      }
+
+      var fileMat = new THREE.MeshBasicMaterial({ map: makeStripTexture(files), transparent: true, depthWrite: false });
+      var rankMat = new THREE.MeshBasicMaterial({ map: makeStripTexture(ranks), transparent: true, depthWrite: false });
+
+      var stripY = BOARD_TOP_Y - 0.008;
+      var stripGeo = new THREE.PlaneGeometry(8.0, 0.34);
+
+      var southStrip = new THREE.Mesh(stripGeo, fileMat);
+      southStrip.rotation.x = -Math.PI / 2;
+      southStrip.position.set(0, stripY, 4.26);
+      boardGroup.add(southStrip);
+
+      var northStrip = new THREE.Mesh(stripGeo, fileMat);
+      northStrip.rotation.x = -Math.PI / 2;
+      northStrip.rotation.z = Math.PI;
+      northStrip.position.set(0, stripY, -4.26);
+      boardGroup.add(northStrip);
+
+      var westStrip = new THREE.Mesh(stripGeo, rankMat);
+      westStrip.rotation.x = -Math.PI / 2;
+      westStrip.rotation.z = Math.PI / 2;
+      westStrip.position.set(-4.26, stripY, 0);
+      boardGroup.add(westStrip);
+
+      var eastStrip = new THREE.Mesh(stripGeo, rankMat);
+      eastStrip.rotation.x = -Math.PI / 2;
+      eastStrip.rotation.z = -Math.PI / 2;
+      eastStrip.position.set(4.26, stripY, 0);
+      boardGroup.add(eastStrip);
+    }
+    addBoardCoordinates();
+
+    // =========================================================================
+    // 4. RESTRAINED HIGHLIGHT & LEGAL-MOVE FEEDBACK LAYERS
+    // =========================================================================
+    var overlayGroup = new THREE.Group();
+    boardGroup.add(overlayGroup);
+
+    var squareOverlayGeo = new THREE.PlaneGeometry(0.95, 0.95);
+    squareOverlayGeo.rotateX(-Math.PI / 2);
+
+    var selectedTintMat = new THREE.MeshBasicMaterial({
+      color: 0xe6e0d4,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false
+    });
+    var lastMoveTintMat = new THREE.MeshBasicMaterial({
+      color: 0xd99b43,
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false
+    });
+    var checkTintMat = new THREE.MeshBasicMaterial({
+      color: 0xc93b3b,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false
+    });
+
+    var moveDiscGeo = new THREE.CircleGeometry(0.145, 32);
+    moveDiscGeo.rotateX(-Math.PI / 2);
+    var moveDiscMat = new THREE.MeshBasicMaterial({
+      color: 0x1a1e26,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false
+    });
+
+    var captureRingGeo = new THREE.RingGeometry(0.35, 0.425, 40);
+    captureRingGeo.rotateX(-Math.PI / 2);
+    var captureRingMat = new THREE.MeshBasicMaterial({
+      color: 0xd6534b,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false
+    });
+
+    var stateOverlayGroup = new THREE.Group();
+    var legalOverlayGroup = new THREE.Group();
+    overlayGroup.add(stateOverlayGroup);
+    overlayGroup.add(legalOverlayGroup);
+
+    function clearGroup(group) {
+      while (group.children.length > 0) {
+        group.remove(group.children[0]);
+      }
+    }
+
+    function addSquareOverlay(group, row, col, mat, yOffset) {
+      var m = new THREE.Mesh(squareOverlayGeo, mat);
+      var p = boardToWorld(row, col);
+      m.position.set(p.x, BOARD_TOP_Y + (yOffset || 0.004), p.z);
+      group.add(m);
+    }
+
+    // =========================================================================
+    // 5. PROCEDURALLY SCULPTED STAUNTON CHESS PIECES (WOOD GRAIN + DEPTH AO)
+    // =========================================================================
+    // Procedural hand-turned wood grain & bump textures (zero external image assets)
+    function createWoodGrainTexture(baseHex, midHex, darkHex, highlightHex, seed) {
+      var c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      var ctx = c.getContext('2d');
+
+      // Warm base wood gradient
+      var grad = ctx.createLinearGradient(0, 0, 512, 0);
+      grad.addColorStop(0.0, baseHex);
+      grad.addColorStop(0.32, midHex);
+      grad.addColorStop(0.68, baseHex);
+      grad.addColorStop(1.0, baseHex);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Organic longitudinal wood fibers & cathedral growth rings (seamless tile in X)
+      for (var i = 0; i < 160; i++) {
+        var xBase = ((i * 3.2 + seed * 17) % 512);
+        var waveAmp = 3.0 + ((i * 13 + seed) % 9);
+        var freq = 0.012 + ((i * 7) % 5) * 0.004;
+        var phase = (i * 0.9 + seed) % (Math.PI * 2);
+        var isHighlight = (i % 5 === 0);
+
+        ctx.beginPath();
+        for (var y = 0; y <= 512; y += 16) {
+          var wx = xBase + Math.sin(y * freq + phase) * waveAmp;
+          if (y === 0) ctx.moveTo(wx, y);
+          else ctx.lineTo(wx, y);
+        }
+        ctx.strokeStyle = isHighlight ? highlightHex : darkHex;
+        ctx.lineWidth = isHighlight ? (1.0 + (i % 2) * 0.6) : (1.1 + (i % 3) * 0.75);
+        ctx.stroke();
+      }
+
+      // Subtle turned-lathe horizontal sheen bands & fine pores
+      for (var r = 0; r < 95; r++) {
+        var ry = (r * 5.4 + seed * 3) % 512;
+        ctx.fillStyle = (r % 2 === 0) ? darkHex : highlightHex;
+        ctx.globalAlpha = 0.22;
+        ctx.fillRect(0, ry, 512, 1.2);
+      }
+      ctx.globalAlpha = 1.0;
+
+      var tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 1.5);
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    function createWoodBumpTexture() {
+      var c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      var ctx = c.getContext('2d');
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, 256, 256);
+      for (var i = 0; i < 120; i++) {
+        var x = (i * 2.15) % 256;
+        ctx.beginPath();
+        for (var y = 0; y <= 256; y += 16) {
+          var wx = x + Math.sin(y * 0.03 + i * 0.6) * 2.5;
+          if (y === 0) ctx.moveTo(wx, y);
+          else ctx.lineTo(wx, y);
+        }
+        ctx.strokeStyle = (i % 2 === 0) ? 'rgba(45,45,45,0.38)' : 'rgba(215,215,215,0.28)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      var tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 1.5);
+      return tex;
+    }
+
+    // Warm Natural Boxwood/Maple (White) & Rich Hand-Rubbed Rosewood/Walnut (Black)
+    var whiteWoodTex = createWoodGrainTexture(
+      '#DFC69B', '#D0B07E', 'rgba(138, 94, 46, 0.26)', 'rgba(252, 240, 214, 0.30)', 11
+    );
+    var blackWoodTex = createWoodGrainTexture(
+      '#3B2216', '#2C170E', 'rgba(18, 8, 4, 0.45)', 'rgba(116, 70, 42, 0.34)', 37
+    );
+    var woodBumpTex = createWoodBumpTexture();
+
+    var woodenPiecesEnabled = true;
+
+    // White & Black Piece Materials (switchable live between Wooden Grain and Satin Ivory/Obsidian)
+    var whitePieceMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: whiteWoodTex,
+      bumpMap: woodBumpTex,
+      bumpScale: 0.014,
+      roughness: 0.42,
+      metalness: 0.02,
+      clearcoat: 0.24,
+      clearcoatRoughness: 0.32,
+      envMapIntensity: 0.44,
+      vertexColors: true
+    });
+
+    var blackPieceMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: blackWoodTex,
+      bumpMap: woodBumpTex,
+      bumpScale: 0.016,
+      roughness: 0.34,
+      metalness: 0.06,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 0.78,
+      vertexColors: true
+    });
+
+    function setWoodenPieces(enabled) {
+      woodenPiecesEnabled = !!enabled;
+      if (woodenPiecesEnabled) {
+        whitePieceMat.color.setHex(0xffffff);
+        whitePieceMat.map = whiteWoodTex;
+        whitePieceMat.bumpMap = woodBumpTex;
+        whitePieceMat.bumpScale = 0.014;
+        whitePieceMat.roughness = 0.42;
+        whitePieceMat.metalness = 0.02;
+        whitePieceMat.clearcoat = 0.24;
+        whitePieceMat.clearcoatRoughness = 0.32;
+        whitePieceMat.envMapIntensity = 0.44;
+
+        blackPieceMat.color.setHex(0xffffff);
+        blackPieceMat.map = blackWoodTex;
+        blackPieceMat.bumpMap = woodBumpTex;
+        blackPieceMat.bumpScale = 0.016;
+        blackPieceMat.roughness = 0.34;
+        blackPieceMat.metalness = 0.06;
+        blackPieceMat.clearcoat = 0.42;
+        blackPieceMat.clearcoatRoughness = 0.22;
+        blackPieceMat.envMapIntensity = 0.78;
+      } else {
+        whitePieceMat.color.setHex(0xdccfb8);
+        whitePieceMat.map = null;
+        whitePieceMat.bumpMap = null;
+        whitePieceMat.bumpScale = 0;
+        whitePieceMat.roughness = 0.36;
+        whitePieceMat.metalness = 0.02;
+        whitePieceMat.clearcoat = 0.22;
+        whitePieceMat.clearcoatRoughness = 0.34;
+        whitePieceMat.envMapIntensity = 0.42;
+
+        blackPieceMat.color.setHex(0x1e222b);
+        blackPieceMat.map = null;
+        blackPieceMat.bumpMap = null;
+        blackPieceMat.bumpScale = 0;
+        blackPieceMat.roughness = 0.28;
+        blackPieceMat.metalness = 0.14;
+        blackPieceMat.clearcoat = 0.55;
+        blackPieceMat.clearcoatRoughness = 0.18;
+        blackPieceMat.envMapIntensity = 0.95;
+      }
+      whitePieceMat.needsUpdate = true;
+      blackPieceMat.needsUpdate = true;
+    }
+
+    // Procedural Gaussian soft contact-shadow texture grounding every piece on its square
+    function createContactShadowTexture() {
+      var c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      var ctx = c.getContext('2d');
+      var g = ctx.createRadialGradient(64, 64, 14, 64, 64, 62);
+      g.addColorStop(0.0, 'rgba(6, 8, 12, 0.78)');
+      g.addColorStop(0.48, 'rgba(8, 10, 14, 0.44)');
+      g.addColorStop(0.76, 'rgba(10, 12, 16, 0.14)');
+      g.addColorStop(1.0, 'rgba(10, 12, 16, 0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      var tex = new THREE.CanvasTexture(c);
+      return tex;
+    }
+
+    var contactShadowMat = new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false
+    });
+    var contactShadowGeo = new THREE.CircleGeometry(1.0, 28);
+    contactShadowGeo.rotateX(-Math.PI / 2);
+
+    // Bake subtle vertical + concave-crevice ambient occlusion into vertex colors
+    function applyVerticalAO(geo, minShade, maxShade) {
+      geo.computeBoundingBox();
+      var bb = geo.boundingBox;
+      var minY = bb ? bb.min.y : 0;
+      var spanY = Math.max(0.001, (bb ? bb.max.y - minY : 1));
+      var pos = geo.attributes.position;
+      var colors = new Float32Array(pos.count * 3);
+      for (var i = 0; i < pos.count; i++) {
+        var t = (pos.getY(i) - minY) / spanY;
+        var s = minShade + (maxShade - minShade) * Math.pow(Math.max(0, Math.min(1, t)), 0.65);
+        // Slightly warmer shadow tint in crevices
+        colors[i * 3] = s;
+        colors[i * 3 + 1] = s * (0.97 + 0.03 * t);
+        colors[i * 3 + 2] = s * (0.93 + 0.07 * t);
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      return geo;
+    }
+
+    function buildLathe(pts, segments) {
+      var v2 = [];
+      for (var i = 0; i < pts.length; i++) {
+        v2.push(new THREE.Vector2(pts[i][0], pts[i][1]));
+      }
+      var geo = new THREE.LatheGeometry(v2, segments || 36);
+      geo.computeVertexNormals();
+
+      // Compute per-ring ambient occlusion: recessed necks, collars, and base rims shade deeper
+      var maxY = 0.001;
+      for (var p = 0; p < pts.length; p++) {
+        if (pts[p][1] > maxY) maxY = pts[p][1];
+      }
+      var ringAO = [];
+      for (var k = 0; k < pts.length; k++) {
+        var r = pts[k][0];
+        var y = pts[k][1];
+        var rPrev = pts[Math.max(0, k - 1)][0];
+        var rNext = pts[Math.min(pts.length - 1, k + 1)][0];
+        var neighborAvg = (rPrev + rNext) * 0.5;
+        // Concave pinch (collar/waist groove) gets deeper ambient occlusion
+        var concavity = Math.max(0, neighborAvg - r);
+        var grooveShade = Math.max(0.74, 1.0 - concavity * 4.2);
+        // Grounded base-to-crown vertical light gradient
+        var heightT = Math.max(0, Math.min(1, y / maxY));
+        var heightShade = 0.80 + 0.20 * Math.pow(heightT, 0.52);
+        ringAO.push(Math.max(0.66, Math.min(1.0, grooveShade * heightShade)));
+      }
+
+      var pos = geo.attributes.position;
+      var colors = new Float32Array(pos.count * 3);
+      var numRings = pts.length;
+      for (var vi = 0; vi < pos.count; vi++) {
+        var ringIdx = vi % numRings;
+        var ao = ringAO[ringIdx];
+        // Subtle warm shadow shift in lower crevices (like real hand-carved ivory/wood)
+        colors[vi * 3] = ao;
+        colors[vi * 3 + 1] = ao * (0.965 + 0.035 * ao);
+        colors[vi * 3 + 2] = ao * (0.915 + 0.085 * ao);
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      return geo;
+    }
+
+    var pieceGeos = {};
+
+    // Pawn: balanced weighted base, tapered waist, crisp collar, spherical head
+    pieceGeos.p = buildLathe([
+      [0.00, 0.00], [0.30, 0.00], [0.30, 0.045], [0.275, 0.065],
+      [0.245, 0.095], [0.22, 0.13], [0.165, 0.18], [0.115, 0.34],
+      [0.10, 0.42], [0.16, 0.445], [0.155, 0.475], [0.095, 0.495],
+      [0.138, 0.555], [0.148, 0.615], [0.125, 0.67], [0.075, 0.71],
+      [0.00, 0.725]
+    ], 36);
+
+    // Rook body + separate crown battlements
+    pieceGeos.rBody = buildLathe([
+      [0.00, 0.00], [0.33, 0.00], [0.33, 0.05], [0.305, 0.075],
+      [0.27, 0.11], [0.23, 0.15], [0.19, 0.22], [0.165, 0.48],
+      [0.185, 0.56], [0.245, 0.61], [0.245, 0.69], [0.185, 0.69],
+      [0.175, 0.65], [0.00, 0.65]
+    ], 36);
+    pieceGeos.rCrenel = applyVerticalAO(new THREE.BoxGeometry(0.115, 0.105, 0.09), 0.78, 1.0);
+
+    // Knight pedestal + sculpted Staunton horse head via ExtrudeGeometry
+    pieceGeos.nBase = buildLathe([
+      [0.00, 0.00], [0.33, 0.00], [0.33, 0.05], [0.305, 0.075],
+      [0.27, 0.11], [0.235, 0.155], [0.20, 0.21], [0.175, 0.255],
+      [0.205, 0.28], [0.175, 0.31], [0.00, 0.31]
+    ], 36);
+
+    (function buildKnightHeadGeo() {
+      var s = new THREE.Shape();
+      // Profile in XY (facing +X, later rotated so White faces -Z and Black faces +Z)
+      s.moveTo(-0.14, 0.00);
+      s.lineTo(0.15, 0.00);
+      s.quadraticCurveTo(0.19, 0.11, 0.13, 0.23);   // strong chest
+      s.quadraticCurveTo(0.17, 0.29, 0.27, 0.295);  // chin & jaw
+      s.quadraticCurveTo(0.32, 0.31, 0.30, 0.365);  // muzzle tip
+      s.lineTo(0.24, 0.40);                          // nostril bridge
+      s.quadraticCurveTo(0.18, 0.44, 0.12, 0.49);   // forehead
+      s.lineTo(0.10, 0.595);                         // alert front ear
+      s.lineTo(0.03, 0.535);
+      s.lineTo(-0.02, 0.585);                        // rear ear
+      s.quadraticCurveTo(-0.14, 0.51, -0.19, 0.36); // arched Staunton crest mane
+      s.quadraticCurveTo(-0.22, 0.19, -0.14, 0.00); // lower mane to base
+      var g = new THREE.ExtrudeGeometry(s, {
+        depth: 0.15,
+        bevelEnabled: true,
+        bevelThickness: 0.038,
+        bevelSize: 0.032,
+        bevelSegments: 4
+      });
+      g.center();
+      g.computeVertexNormals();
+      pieceGeos.nHead = applyVerticalAO(g, 0.76, 1.0);
+    })();
+
+    // Bishop: weighted base, slender waist, collar, classic mitre & finial
+    pieceGeos.b = buildLathe([
+      [0.00, 0.00], [0.33, 0.00], [0.33, 0.05], [0.305, 0.075],
+      [0.265, 0.115], [0.22, 0.165], [0.16, 0.25], [0.12, 0.44],
+      [0.105, 0.52], [0.185, 0.55], [0.18, 0.585], [0.11, 0.61],
+      [0.175, 0.68], [0.18, 0.76], [0.135, 0.84], [0.06, 0.895],
+      [0.035, 0.915], [0.055, 0.95], [0.042, 0.985], [0.00, 1.00]
+    ], 36);
+    pieceGeos.bNotch = new THREE.BoxGeometry(0.18, 0.026, 0.24);
+
+    // Queen: tall sculpted profile + coronet pearls + finial orb
+    pieceGeos.q = buildLathe([
+      [0.00, 0.00], [0.355, 0.00], [0.355, 0.055], [0.33, 0.085],
+      [0.29, 0.13], [0.24, 0.185], [0.175, 0.29], [0.13, 0.52],
+      [0.115, 0.62], [0.21, 0.655], [0.20, 0.695], [0.135, 0.725],
+      [0.17, 0.80], [0.225, 0.915], [0.20, 0.945], [0.145, 0.92],
+      [0.12, 0.985], [0.065, 1.025], [0.04, 1.045], [0.068, 1.08],
+      [0.052, 1.12], [0.00, 1.135]
+    ], 40);
+    pieceGeos.qPearl = applyVerticalAO(new THREE.SphereGeometry(0.034, 14, 14), 0.80, 1.0);
+
+    // King: tallest Staunton silhouette + 3D beveled cross finial
+    pieceGeos.kBody = buildLathe([
+      [0.00, 0.00], [0.37, 0.00], [0.37, 0.06], [0.345, 0.09],
+      [0.30, 0.14], [0.25, 0.20], [0.185, 0.31], [0.14, 0.56],
+      [0.125, 0.67], [0.225, 0.71], [0.215, 0.75], [0.145, 0.785],
+      [0.195, 0.87], [0.23, 0.97], [0.195, 1.03], [0.12, 1.065],
+      [0.00, 1.08]
+    ], 40);
+
+    (function buildKingCrossGeo() {
+      var cs = new THREE.Shape();
+      var t = 0.032, h = 0.105, w = 0.082;
+      cs.moveTo(-t, -h);
+      cs.lineTo(t, -h);
+      cs.lineTo(t, -t);
+      cs.lineTo(w, -t);
+      cs.lineTo(w, t);
+      cs.lineTo(t, t);
+      cs.lineTo(t, h);
+      cs.lineTo(-t, h);
+      cs.lineTo(-t, t);
+      cs.lineTo(-w, t);
+      cs.lineTo(-w, -t);
+      cs.lineTo(-t, -t);
+      cs.closePath();
+      var g = new THREE.ExtrudeGeometry(cs, {
+        depth: 0.044,
+        bevelEnabled: true,
+        bevelThickness: 0.009,
+        bevelSize: 0.008,
+        bevelSegments: 2
+      });
+      g.center();
+      g.computeVertexNormals();
+      pieceGeos.kCross = applyVerticalAO(g, 0.80, 1.0);
+    })();
+
+    function createPieceMesh(pieceChar) {
+      var isWhite = (pieceChar === pieceChar.toUpperCase());
+      var type = pieceChar.toLowerCase();
+      var mat = isWhite ? whitePieceMat : blackPieceMat;
+      var group = new THREE.Group();
+
+      function addMesh(geo, x, y, z, rx, ry, rz) {
+        var m = new THREE.Mesh(geo, mat);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        if (x || y || z) m.position.set(x || 0, y || 0, z || 0);
+        if (rx) m.rotation.x = rx;
+        if (ry) m.rotation.y = ry;
+        if (rz) m.rotation.z = rz;
+        group.add(m);
+        return m;
+      }
+
+      var shadowRadius = 0.42;
+      if (type === 'p') {
+        shadowRadius = 0.37;
+        addMesh(pieceGeos.p, 0, 0, 0);
+      } else if (type === 'r') {
+        shadowRadius = 0.41;
+        addMesh(pieceGeos.rBody, 0, 0, 0);
+        var crenelCount = 6;
+        for (var i = 0; i < crenelCount; i++) {
+          var a = (i / crenelCount) * Math.PI * 2;
+          addMesh(pieceGeos.rCrenel, Math.cos(a) * 0.20, 0.72, Math.sin(a) * 0.20, 0, -a, 0);
+        }
+      } else if (type === 'n') {
+        shadowRadius = 0.41;
+        addMesh(pieceGeos.nBase, 0, 0, 0);
+        // White knight faces -Z (ry = +PI/2), Black knight faces +Z (ry = -PI/2)
+        addMesh(pieceGeos.nHead, 0, 0.56, 0, 0, isWhite ? Math.PI / 2 : -Math.PI / 2, 0);
+      } else if (type === 'b') {
+        shadowRadius = 0.41;
+        addMesh(pieceGeos.b, 0, 0, 0);
+      } else if (type === 'q') {
+        shadowRadius = 0.44;
+        addMesh(pieceGeos.q, 0, 0, 0);
+        var pearlCount = 8;
+        for (var j = 0; j < pearlCount; j++) {
+          var pa = (j / pearlCount) * Math.PI * 2;
+          addMesh(pieceGeos.qPearl, Math.cos(pa) * 0.215, 0.945, Math.sin(pa) * 0.215);
+        }
+      } else if (type === 'k') {
+        shadowRadius = 0.46;
+        addMesh(pieceGeos.kBody, 0, 0, 0);
+        addMesh(pieceGeos.kCross, 0, 1.165, 0);
+      }
+
+      // Soft contact AO shadow disc seated directly on the board surface
+      var shadowDisc = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+      shadowDisc.scale.set(shadowRadius, 1, shadowRadius);
+      shadowDisc.position.set(0, 0.0025, 0);
+      shadowDisc.renderOrder = 1;
+      shadowDisc.userData = { isShadow: true, baseRadius: shadowRadius };
+      group.add(shadowDisc);
+
+      group.userData = {
+        pieceChar: pieceChar,
+        row: -1,
+        col: -1,
+        baseY: BOARD_TOP_Y,
+        targetLift: 0,
+        shadowDisc: shadowDisc
+      };
+      return group;
+    }
+
+    function tagPieceUserData(group, row, col) {
+      group.userData.row = row;
+      group.userData.col = col;
+      group.traverse(function (child) {
+        if (child.isMesh && !(child.userData && child.userData.isShadow)) {
+          child.userData.isPiece = true;
+          child.userData.row = row;
+          child.userData.col = col;
+        }
+      });
+    }
+
+    // =========================================================================
+    // 6. BOARD STATE, FEN SYNC & PARABOLIC MOVE / CAPTURE ANIMATIONS
+    // =========================================================================
+    var piecesGroup = new THREE.Group();
+    boardGroup.add(piecesGroup);
+
+    var pieceGrid = [];
+    for (var r0 = 0; r0 < 8; r0++) {
+      pieceGrid[r0] = [null, null, null, null, null, null, null, null];
+    }
+
+    var currentFen = '';
+    var currentLastMoveUci = '';
+    var currentWhiteCheck = false;
+    var currentBlackCheck = false;
+    var selectedSquare = null; // { row, col }
+    var activeAnimations = [];
+    var fadingCaptures = [];
+    var touchLocked = false;
+
+    function parseFenBoard(fen) {
+      var grid = [];
+      for (var r = 0; r < 8; r++) grid[r] = ['.', '.', '.', '.', '.', '.', '.', '.'];
+      if (!fen) return grid;
+      var boardPart = fen.split(' ')[0];
+      var ranks = boardPart.split('/');
+      for (var r = 0; r < Math.min(8, ranks.length); r++) {
+        var col = 0;
+        var rowStr = ranks[r];
+        for (var i = 0; i < rowStr.length && col < 8; i++) {
+          var ch = rowStr.charAt(i);
+          if (ch >= '1' && ch <= '8') {
+            col += parseInt(ch, 10);
+          } else {
+            grid[r][col] = ch;
+            col++;
+          }
+        }
+      }
+      return grid;
+    }
+
+    function uciSquareToRC(sq) {
+      if (!sq || sq.length < 2) return null;
+      var col = sq.charCodeAt(0) - 97;
+      var row = 8 - parseInt(sq.charAt(1), 10);
+      if (row < 0 || row > 7 || col < 0 || col > 7 || isNaN(row)) return null;
+      return { row: row, col: col };
+    }
+
+    function rebuildStateOverlays() {
+      clearGroup(stateOverlayGroup);
+
+      if (currentLastMoveUci && currentLastMoveUci.length >= 4) {
+        var fromRC = uciSquareToRC(currentLastMoveUci.substring(0, 2));
+        var toRC = uciSquareToRC(currentLastMoveUci.substring(2, 4));
+        if (fromRC) addSquareOverlay(stateOverlayGroup, fromRC.row, fromRC.col, lastMoveTintMat, 0.003);
+        if (toRC) addSquareOverlay(stateOverlayGroup, toRC.row, toRC.col, lastMoveTintMat, 0.003);
+      }
+
+      if (currentWhiteCheck || currentBlackCheck) {
+        for (var r = 0; r < 8; r++) {
+          for (var c = 0; c < 8; c++) {
+            var p = pieceGrid[r][c];
+            if (!p) continue;
+            var ch = p.userData.pieceChar;
+            if ((currentWhiteCheck && ch === 'K') || (currentBlackCheck && ch === 'k')) {
+              addSquareOverlay(stateOverlayGroup, r, c, checkTintMat, 0.005);
+            }
+          }
+        }
+      }
+
+      if (selectedSquare) {
+        addSquareOverlay(stateOverlayGroup, selectedSquare.row, selectedSquare.col, selectedTintMat, 0.006);
+      }
+    }
+
+    function applyFenImmediate(fen, lastMoveUci, whiteInCheck, blackInCheck) {
+      activeAnimations = [];
+      currentFen = fen || '';
+      currentLastMoveUci = lastMoveUci || '';
+      currentWhiteCheck = !!whiteInCheck;
+      currentBlackCheck = !!blackInCheck;
+
+      var parsed = parseFenBoard(fen);
+      clearGroup(piecesGroup);
+
+      for (var r = 0; r < 8; r++) {
+        for (var c = 0; c < 8; c++) {
+          pieceGrid[r][c] = null;
+          var ch = parsed[r][c];
+          if (ch !== '.') {
+            var mesh = createPieceMesh(ch);
+            var pos = boardToWorld(r, c);
+            mesh.position.copy(pos);
+            tagPieceUserData(mesh, r, c);
+            piecesGroup.add(mesh);
+            pieceGrid[r][c] = mesh;
+          }
+        }
+      }
+
+      selectedSquare = null;
+      clearGroup(legalOverlayGroup);
+      rebuildStateOverlays();
+    }
+
+    function spawnCaptureFade(pieceMesh) {
+      if (!pieceMesh) return;
+      // Clone materials so fading one captured piece never affects live pieces
+      var clonedMats = [];
+      pieceMesh.traverse(function (child) {
+        if (child.isMesh && child.material) {
+          var cm = child.material.clone();
+          cm.transparent = true;
+          cm.opacity = 1.0;
+          child.material = cm;
+          clonedMats.push(cm);
+        }
+      });
+      var isWhite = (pieceMesh.userData.pieceChar === pieceMesh.userData.pieceChar.toUpperCase());
+      var slideDir = isWhite ? -1 : 1;
+      fadingCaptures.push({
+        mesh: pieceMesh,
+        materials: clonedMats,
+        startTime: performance.now(),
+        duration: 280,
+        startPos: pieceMesh.position.clone(),
+        endPos: new THREE.Vector3(pieceMesh.position.x + slideDir * 0.75, BOARD_TOP_Y + 0.25, pieceMesh.position.z + slideDir * 0.45)
+      });
+    }
+
+    function animateMove(uciMove, newFen, whiteInCheck, blackInCheck) {
+      if (!uciMove || uciMove.length < 4) {
+        applyFenImmediate(newFen, uciMove, whiteInCheck, blackInCheck);
+        return;
+      }
+
+      // Snap any in-progress animation first so pieceGrid is authoritative
+      if (activeAnimations.length > 0 && currentFen) {
+        applyFenImmediate(currentFen, currentLastMoveUci, currentWhiteCheck, currentBlackCheck);
+      }
+
+      var fromRC = uciSquareToRC(uciMove.substring(0, 2));
+      var toRC = uciSquareToRC(uciMove.substring(2, 4));
+      if (!fromRC || !toRC) {
+        applyFenImmediate(newFen, uciMove, whiteInCheck, blackInCheck);
+        return;
+      }
+
+      var movingPiece = pieceGrid[fromRC.row][fromRC.col];
+      if (!movingPiece) {
+        applyFenImmediate(newFen, uciMove, whiteInCheck, blackInCheck);
+        return;
+      }
+
+      selectedSquare = null;
+      clearGroup(legalOverlayGroup);
+
+      // Handle captured piece (direct capture or en passant)
+      var capturedPiece = pieceGrid[toRC.row][toRC.col];
+      var movingType = movingPiece.userData.pieceChar.toLowerCase();
+      if (!capturedPiece && movingType === 'p' && fromRC.col !== toRC.col) {
+        // En passant capture sits on [fromRC.row][toRC.col]
+        capturedPiece = pieceGrid[fromRC.row][toRC.col];
+        if (capturedPiece) {
+          pieceGrid[fromRC.row][toRC.col] = null;
+        }
+      }
+      if (capturedPiece && capturedPiece !== movingPiece) {
+        spawnCaptureFade(capturedPiece);
+      }
+
+      pieceGrid[fromRC.row][fromRC.col] = null;
+      pieceGrid[toRC.row][toRC.col] = movingPiece;
+      tagPieceUserData(movingPiece, toRC.row, toRC.col);
+
+      var now = performance.now();
+      var startPos = movingPiece.position.clone();
+      var endPos = boardToWorld(toRC.row, toRC.col);
+      var liftH = (movingType === 'n') ? 0.92 : 0.52;
+
+      activeAnimations.push({
+        mesh: movingPiece,
+        startPos: startPos,
+        endPos: endPos,
+        liftHeight: liftH,
+        startTime: now,
+        duration: 310,
+        finalFen: newFen,
+        finalUci: uciMove,
+        finalWhiteCheck: !!whiteInCheck,
+        finalBlackCheck: !!blackInCheck,
+        isPrimary: true
+      });
+
+      // Simultaneous Rook slide if castling (King moved 2 files)
+      if (movingType === 'k' && Math.abs(toRC.col - fromRC.col) === 2) {
+        var rookFromCol = (toRC.col > fromRC.col) ? 7 : 0;
+        var rookToCol = (toRC.col > fromRC.col) ? 5 : 3;
+        var rookMesh = pieceGrid[fromRC.row][rookFromCol];
+        if (rookMesh) {
+          pieceGrid[fromRC.row][rookFromCol] = null;
+          pieceGrid[fromRC.row][rookToCol] = rookMesh;
+          tagPieceUserData(rookMesh, fromRC.row, rookToCol);
+          activeAnimations.push({
+            mesh: rookMesh,
+            startPos: rookMesh.position.clone(),
+            endPos: boardToWorld(fromRC.row, rookToCol),
+            liftHeight: 0.34,
+            startTime: now + 35,
+            duration: 280,
+            isPrimary: false
+          });
+        }
+      }
+
+      currentFen = newFen || currentFen;
+      currentLastMoveUci = uciMove;
+      currentWhiteCheck = !!whiteInCheck;
+      currentBlackCheck = !!blackInCheck;
+      rebuildStateOverlays();
+    }
+
+    function setSelection(row, col, legalTargets) {
+      selectedSquare = (row >= 0 && col >= 0) ? { row: row, col: col } : null;
+
+      for (var r = 0; r < 8; r++) {
+        for (var c = 0; c < 8; c++) {
+          var p = pieceGrid[r][c];
+          if (p) {
+            p.userData.targetLift = (selectedSquare && selectedSquare.row === r && selectedSquare.col === c) ? 0.12 : 0.0;
+          }
+        }
+      }
+
+      clearGroup(legalOverlayGroup);
+      if (Array.isArray(legalTargets)) {
+        for (var i = 0; i < legalTargets.length; i++) {
+          var t = legalTargets[i];
+          var tr = t.r !== undefined ? t.r : t[0];
+          var tc = t.c !== undefined ? t.c : t[1];
+          if (tr < 0 || tr > 7 || tc < 0 || tc > 7) continue;
+          var hasEnemy = !!pieceGrid[tr][tc];
+          var indicator = new THREE.Mesh(
+            hasEnemy ? captureRingGeo : moveDiscGeo,
+            hasEnemy ? captureRingMat : moveDiscMat
+          );
+          var pos = boardToWorld(tr, tc);
+          indicator.position.set(pos.x, BOARD_TOP_Y + 0.008, pos.z);
+          legalOverlayGroup.add(indicator);
+        }
+      }
+
+      rebuildStateOverlays();
+    }
+
+    function clearSelection() {
+      setSelection(-1, -1, []);
+    }
+
+    // =========================================================================
+    // 7. TOUCH RAYCASTING & FREE FACE-TO-FACE ORBIT (TAP VS. DRAG SEPARATION)
+    // =========================================================================
+    var raycaster = new THREE.Raycaster();
+    var pointerNDC = new THREE.Vector2();
+    var downInfo = null;
+    var activePointers = 0;
+    var f2fPointers = {};
+    var f2fLastPinchDist = 0;
+
+    renderer.domElement.addEventListener('pointerdown', function (e) {
+      activePointers++;
+      f2fPointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+
+      // Let user smoothly interrupt any in-flight orbit animation when camera is unlocked
+      if (!cameraLocked && cameraAnim && cameraAnim.mode === 'orbit' && performance.now() >= cameraAnim.startTime) {
+        cameraAnim = null;
+        updateControlsEnabled();
+      }
+      if (activePointers === 1 && !touchLocked) {
+        downInfo = { x: e.clientX, y: e.clientY, time: performance.now(), id: e.pointerId };
+      } else {
+        downInfo = null; // Multi-touch pinch zoom — never treat as tap
+        var pIds = Object.keys(f2fPointers);
+        if (pIds.length === 2) {
+          var p0 = f2fPointers[pIds[0]], p1 = f2fPointers[pIds[1]];
+          f2fLastPinchDist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        }
+      }
+    }, { passive: true });
+
+    renderer.domElement.addEventListener('pointermove', function (e) {
+      var prev = f2fPointers[e.pointerId];
+      if (!prev) return;
+      var dx = e.clientX - prev.x;
+      var dy = e.clientY - prev.y;
+      prev.x = e.clientX;
+      prev.y = e.clientY;
+
+      // Free orbit & pinch zoom when resting on Black's Face-to-Face view (if camera is unlocked)
+      if (!isFaceToFaceBlackView || cameraLocked || touchLocked || (cameraAnim && cameraAnim.mode === 'faceToFace')) {
+        return;
+      }
+      var pIds = Object.keys(f2fPointers);
+      if (pIds.length === 1) {
+        f2fVelAz += dx * 0.0042;
+        f2fVelPhi -= dy * 0.0036;
+      } else if (pIds.length === 2) {
+        var p0 = f2fPointers[pIds[0]], p1 = f2fPointers[pIds[1]];
+        var distNow = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        if (f2fLastPinchDist > 0 && distNow > 0) {
+          var scale = f2fLastPinchDist / distNow;
+          f2fRadius = Math.max(controls.minDistance, Math.min(controls.maxDistance, f2fRadius * scale));
+        }
+        f2fLastPinchDist = distNow;
+      }
+    }, { passive: true });
+
+    renderer.domElement.addEventListener('pointercancel', function (e) {
+      activePointers = Math.max(0, activePointers - 1);
+      delete f2fPointers[e.pointerId];
+      f2fLastPinchDist = 0;
+      downInfo = null;
+    }, { passive: true });
+
+    renderer.domElement.addEventListener('pointerup', function (e) {
+      activePointers = Math.max(0, activePointers - 1);
+      delete f2fPointers[e.pointerId];
+      f2fLastPinchDist = 0;
+      if (!downInfo || touchLocked || e.pointerId !== downInfo.id) {
+        downInfo = null;
+        return;
+      }
+      var dx = e.clientX - downInfo.x;
+      var dy = e.clientY - downInfo.y;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      var elapsed = performance.now() - downInfo.time;
+      downInfo = null;
+
+      // Differentiate short tap from OrbitControls camera drag
+      if (dist > 10 || elapsed > 380) return;
+
+      var rect = renderer.domElement.getBoundingClientRect();
+      pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNDC, camera);
+
+      // Raycast pieces first, then board tiles
+      var pieceHits = raycaster.intersectObjects(piecesGroup.children, true);
+      for (var i = 0; i < pieceHits.length; i++) {
+        var ud = pieceHits[i].object.userData;
+        if (ud && ud.isPiece && ud.row >= 0 && ud.col >= 0) {
+          if (window.Chess3DBridge && window.Chess3DBridge.onSquareTapped) {
+            window.Chess3DBridge.onSquareTapped(ud.row, ud.col);
+          }
+          return;
+        }
+      }
+
+      var tileHits = raycaster.intersectObjects(tileMeshes, false);
+      if (tileHits.length > 0) {
+        var td = tileHits[0].object.userData;
+        if (td && td.isTile) {
+          if (window.Chess3DBridge && window.Chess3DBridge.onSquareTapped) {
+            window.Chess3DBridge.onSquareTapped(td.row, td.col);
+          }
+        }
+      }
+    }, { passive: true });
+
+    // =========================================================================
+    // 8. RENDER LOOP (EASED PARABOLIC MOTION, SMOOTH PICKUP LIFT & DAMPED ORBIT)
+    // =========================================================================
+    function easeInOutCubic(t) {
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    function smoothstep(edge0, edge1, x) {
+      var u = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return u * u * (3 - 2 * u);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      var now = performance.now();
+
+      // Smooth camera animations (Face-to-Face top tilt, horizontal orbit, OR linear intro swoop)
+      var suppressOrbitUpdate = isFaceToFaceBlackView;
+      if (cameraAnim) {
+        var rawCt = (now - cameraAnim.startTime) / cameraAnim.duration;
+        if (rawCt >= 0) {
+          var ct = Math.min(1, rawCt);
+          var ce = easeInOutCubic(ct);
+          var ty = cameraAnim.targetY !== undefined ? cameraAnim.targetY : 0.12;
+          controls.target.set(0, ty, 0);
+
+          if (cameraAnim.mode === 'faceToFace') {
+            suppressOrbitUpdate = true;
+            // Pure over-the-top vertical arc in Y-Z plane: board never spins, camera tilts smoothly
+            // from Player 1 (+phi) through straight overhead (0) to Player 2 sitting across (-phi)
+            var curPhi = THREE.MathUtils.lerp(cameraAnim.startPhi, cameraAnim.endPhi, ce);
+            var apexBoost = Math.sin(ce * Math.PI);
+            var curRadiusF = THREE.MathUtils.lerp(cameraAnim.startRadius, cameraAnim.endRadius, ce) * (1.0 + 0.12 * apexBoost);
+            var azFade = cameraAnim.startAz * Math.max(0, 1.0 - smoothstep(0.0, 0.45, ce));
+            applyFaceToFacePose(curRadiusF, curPhi, ty, azFade);
+
+            if (ct >= 1) {
+              isFaceToFaceBlackView = !!cameraAnim.endIsBlackView;
+              f2fPhi = cameraAnim.endPhi;
+              f2fAz = 0.0;
+              f2fRadius = cameraAnim.endRadius;
+              f2fTargetY = ty;
+              f2fVelAz = 0.0;
+              f2fVelPhi = 0.0;
+              cameraAnim = null;
+              if (!isFaceToFaceBlackView) {
+                camera.up.set(0, 1, 0);
+                controls.target.set(0, ty, 0);
+                updateControlsEnabled();
+                controls.update();
+                suppressOrbitUpdate = false;
+              } else {
+                updateControlsEnabled();
+              }
+            }
+          } else if (cameraAnim.mode === 'orbit') {
+            // Smooth horizontal turntable orbit (Back & Forth OR One-Way Spin)
+            var curPolarO = THREE.MathUtils.lerp(cameraAnim.startPolar, cameraAnim.endPolar, ce);
+            var curThetaO = cameraAnim.startTheta + cameraAnim.deltaTheta * ce;
+            var curRadiusO = THREE.MathUtils.lerp(cameraAnim.startRadius, cameraAnim.endRadius, ce) * (1.0 + 0.05 * Math.sin(ce * Math.PI));
+            camera.position.setFromSphericalCoords(curRadiusO, curPolarO, curThetaO);
+            camera.position.y += ty;
+            if (ct >= 1) {
+              cameraAnim = null;
+              updateControlsEnabled();
+            }
+          } else {
+            camera.position.lerpVectors(cameraAnim.fromPos, cameraAnim.toPos, ce);
+            if (ct >= 1) {
+              cameraAnim = null;
+              updateControlsEnabled();
+            }
+          }
+        }
+      } else if (isFaceToFaceBlackView) {
+        // Apply damped free-orbit drag & zoom in Face-to-Face Black view
+        if (Math.abs(f2fVelAz) > 0.0001 || Math.abs(f2fVelPhi) > 0.0001) {
+          f2fAz += f2fVelAz;
+          f2fPhi = Math.max(-1.26, Math.min(-0.22, f2fPhi + f2fVelPhi));
+          f2fVelAz *= 0.86;
+          f2fVelPhi *= 0.86;
+        }
+        applyFaceToFacePose(f2fRadius, f2fPhi, f2fTargetY, f2fAz);
+      }
+
+      // Parabolic lift-and-place move animations
+      var primaryFinishedSpec = null;
+      for (var i = activeAnimations.length - 1; i >= 0; i--) {
+        var anim = activeAnimations[i];
+        var rawT = (now - anim.startTime) / anim.duration;
+        if (rawT < 0) continue;
+        var t = Math.min(1, rawT);
+        var e = easeInOutCubic(t);
+        anim.mesh.position.x = THREE.MathUtils.lerp(anim.startPos.x, anim.endPos.x, e);
+        anim.mesh.position.z = THREE.MathUtils.lerp(anim.startPos.z, anim.endPos.z, e);
+        var arcY = Math.sin(t * Math.PI) * anim.liftHeight;
+        anim.mesh.position.y = THREE.MathUtils.lerp(anim.startPos.y, anim.endPos.y, e) + arcY;
+        if (anim.mesh.userData && anim.mesh.userData.shadowDisc) {
+          var sdA = anim.mesh.userData.shadowDisc;
+          var liftA = Math.max(0, anim.mesh.position.y - BOARD_TOP_Y);
+          sdA.position.y = -liftA + 0.0025;
+          var scA = sdA.userData.baseRadius * (1.0 + liftA * 0.28);
+          sdA.scale.set(scA, 1, scA);
+        }
+
+        if (t >= 1) {
+          anim.mesh.position.copy(anim.endPos);
+          if (anim.mesh.userData && anim.mesh.userData.shadowDisc) {
+            var sdEnd = anim.mesh.userData.shadowDisc;
+            sdEnd.position.y = 0.0025;
+            sdEnd.scale.set(sdEnd.userData.baseRadius, 1, sdEnd.userData.baseRadius);
+          }
+          if (anim.isPrimary) {
+            primaryFinishedSpec = anim;
+          }
+          activeAnimations.splice(i, 1);
+        }
+      }
+
+      // Re-sync exact FEN after primary move lands (handles pawn promotions & castling cleanly)
+      if (primaryFinishedSpec && activeAnimations.length === 0) {
+        applyFenImmediate(
+          primaryFinishedSpec.finalFen,
+          primaryFinishedSpec.finalUci,
+          primaryFinishedSpec.finalWhiteCheck,
+          primaryFinishedSpec.finalBlackCheck
+        );
+      }
+
+      // Smoothly slide & fade captured pieces off the board
+      for (var f = fadingCaptures.length - 1; f >= 0; f--) {
+        var cap = fadingCaptures[f];
+        var ft = Math.min(1, (now - cap.startTime) / cap.duration);
+        var fe = easeInOutCubic(ft);
+        cap.mesh.position.lerpVectors(cap.startPos, cap.endPos, fe);
+        var alpha = 1.0 - fe;
+        for (var m = 0; m < cap.materials.length; m++) {
+          cap.materials[m].opacity = alpha;
+        }
+        if (ft >= 1) {
+          piecesGroup.remove(cap.mesh);
+          for (var d = 0; d < cap.materials.length; d++) {
+            cap.materials[d].dispose();
+          }
+          fadingCaptures.splice(f, 1);
+        }
+      }
+
+      // Smooth subtle +0.12 Y pickup lift for selected piece (keeping contact shadow anchored to board)
+      if (activeAnimations.length === 0) {
+        for (var r = 0; r < 8; r++) {
+          for (var c = 0; c < 8; c++) {
+            var piece = pieceGrid[r][c];
+            if (!piece) continue;
+            var desiredY = BOARD_TOP_Y + (piece.userData.targetLift || 0);
+            var diff = desiredY - piece.position.y;
+            if (Math.abs(diff) > 0.0005) {
+              piece.position.y += diff * 0.24;
+            } else {
+              piece.position.y = desiredY;
+            }
+            if (piece.userData.shadowDisc) {
+              var lift = Math.max(0, piece.position.y - BOARD_TOP_Y);
+              var sd = piece.userData.shadowDisc;
+              sd.position.y = -lift + 0.0025;
+              var sc = sd.userData.baseRadius * (1.0 + lift * 0.35);
+              sd.scale.set(sc, 1, sc);
+            }
+          }
+        }
+      }
+
+      if (!suppressOrbitUpdate) {
+        controls.update();
+      }
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', function () {
+      var w = Math.max(window.innerWidth, 1);
+      var h = Math.max(window.innerHeight, 1);
+      var nowLandscape = w > h;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      // Re-frame cleanly whenever orientation or viewport dimensions change
+      resetCamera(true);
+    });
+
+    // =========================================================================
+    // 9. PUBLIC BRIDGE API FOR ANDROID JAVA (`ChessBoard3DView`)
+    // =========================================================================
+    window.Chess3D = {
+      syncFromGame: function (fen, lastMoveUci, whiteInCheck, blackInCheck) {
+        applyFenImmediate(fen, lastMoveUci, whiteInCheck, blackInCheck);
+      },
+      animateMove: function (uciMove, newFen, whiteInCheck, blackInCheck) {
+        animateMove(uciMove, newFen, whiteInCheck, blackInCheck);
+      },
+      setSelection: function (row, col, legalTargetsJson) {
+        var targets = [];
+        try {
+          targets = typeof legalTargetsJson === 'string' ? JSON.parse(legalTargetsJson) : (legalTargetsJson || []);
+        } catch (err) {
+          targets = [];
+        }
+        setSelection(row, col, targets);
+      },
+      clearSelection: function () {
+        clearSelection();
+      },
+      resetCamera: function () {
+        resetCamera(false);
+      },
+      setCameraForTurn: function (isWhiteTurn, instant, rotationMode) {
+        setCameraForTurn(!!isWhiteTurn, !!instant, rotationMode);
+      },
+      setWoodenPieces: function (enabled) {
+        setWoodenPieces(!!enabled);
+      },
+      setCameraLocked: function (locked) {
+        cameraLocked = !!locked;
+        if (cameraLocked) {
+          f2fVelAz = 0;
+          f2fVelPhi = 0;
+        }
+        updateControlsEnabled();
+      },
+      playIntroSwoop: function () {
+        playIntroSwoop();
+      },
+      setTouchLocked: function (locked) {
+        touchLocked = !!locked;
+        updateControlsEnabled();
+      }
+    };
+
+    // Start render loop and notify Java bridge that 3D scene is ready
+    animate();
+    if (window.Chess3DBridge && window.Chess3DBridge.onSceneReady) {
+      window.Chess3DBridge.onSceneReady();
+    }
+  }
+
+  bootScene();
+})();
+</script>
+</body>
+</html>

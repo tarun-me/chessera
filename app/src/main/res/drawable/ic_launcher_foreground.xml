@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Frosted Medallion Backing Ring (matches ProfileBannerArtwork) -->
+    <path
+        android:fillColor="#36000000"
+        android:pathData="M54,25A29,29 0 1,1 53.99,25Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#48FFFFFF"
+        android:strokeWidth="1.4"
+        android:pathData="M54,25A29,29 0 1,1 53.99,25Z" />
+
+    <!-- Soft Drop Shadow Under Chess King -->
+    <path
+        android:fillColor="#40000000"
+        android:pathData="M38,76.5a16,3.2 0 1,0 32,0a16,3.2 0 1,0 -32,0z" />
+
+    <!-- Royal Crowned Chess King Silhouette + Ivory Gradient -->
+    <!-- Summit Cross -->
+    <path
+        android:fillColor="#FFFFFBF2"
+        android:strokeColor="#FF24140B"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M52.4,28.5h3.2v3.6h3.6v3.1h-3.6v4.0h-3.2v-4.0h-3.6v-3.1h3.6z" />
+
+    <!-- Crown Mitre Lobes -->
+    <path
+        android:strokeColor="#FF24140B"
+        android:strokeWidth="1.4"
+        android:strokeLineJoin="round"
+        android:pathData="M42.5,56.5 C37.2,50.5 36.8,42.5 43.2,40.4 C47.2,39.1 51.2,41.6 54,44.8 C56.8,41.6 60.8,39.1 64.8,40.4 C71.2,42.5 70.8,50.5 65.5,56.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="40"
+                android:startY="39"
+                android:endX="68"
+                android:endY="58"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFF7EAD4" android:offset="0.65" />
+                <item android:color="#FFE4CA9E" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Central Crown Jewel Finial -->
+    <path
+        android:fillColor="#FFFFFDF9"
+        android:strokeColor="#FF24140B"
+        android:strokeWidth="1.3"
+        android:strokeLineJoin="round"
+        android:pathData="M49.2,55.8 C48.8,47.2 51.2,38.8 54,38.8 C56.8,38.8 59.2,47.2 58.8,55.8 Z" />
+
+    <!-- Tapered Stem & Collar -->
+    <path
+        android:strokeColor="#FF24140B"
+        android:strokeWidth="1.4"
+        android:strokeLineJoin="round"
+        android:pathData="M42.0,56.2 h24.0 l-2.2,8.4 h-19.6 z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="42"
+                android:startY="56"
+                android:endX="66"
+                android:endY="65"
+                android:type="linear">
+                <item android:color="#FFFFFCF5" android:offset="0.0" />
+                <item android:color="#FFE6CFA8" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Gold Collar Accent Band -->
+    <path
+        android:fillColor="#FFF3BA6B"
+        android:strokeColor="#FF24140B"
+        android:strokeWidth="1.1"
+        android:pathData="M41.2,55.2 h25.6 a1.8,1.8 0 0,1 0,3.6 h-25.6 a1.8,1.8 0 0,1 0,-3.6 z" />
+
+    <!-- Tiered Pedestal Base -->
+    <path
+        android:fillColor="#FFF9EFE0"
+        android:strokeColor="#FF24140B"
+        android:strokeWidth="1.4"
+        android:strokeLineJoin="round"
+        android:pathData="M40.5,64.6 h27.0 l2.5,5.0 h-32.0 z" />
+    <path
+        android:fillColor="#FFECD9B8"
+        android:strokeColor="#FF24140B"
+        android:strokeWidth="1.4"
+        android:strokeLineJoin="round"
+        android:pathData="M37.0,69.6 h34.0 a2.4,2.4 0 0,1 2.4,2.4 v2.2 a1.8,1.8 0 0,1 -1.8,1.8 h-35.2 a1.8,1.8 0 0,1 -1.8,-1.8 v-2.2 a2.4,2.4 0 0,1 2.4,-2.4 z" />
+</vector>

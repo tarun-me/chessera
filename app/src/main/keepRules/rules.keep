@@ -1,0 +1,17 @@
+# Project-specific R8 keep rules for Chessera release builds
+
+# Preserve WebView @JavascriptInterface methods (Stockfish UCI Worker & Three.js 3D Board bridge)
+-keepattributes *Annotation*,JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.example.chessera.ChessBoard3DView$Chess3DBridge {
+    public *;
+}
+-keep class com.example.chessera.EngineRunner$EngineBridge {
+    public *;
+}
+
+# Preserve Firebase / Firestore model & credential classes when R8 runs
+-keepclassmembers class com.example.chessera.ChesseraAuthUser { *; }
+-keepclassmembers class com.example.chessera.ChesseraGameInvite { *; }
