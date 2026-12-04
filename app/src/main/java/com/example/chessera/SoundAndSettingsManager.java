@@ -42,6 +42,8 @@ public class SoundAndSettingsManager {
     private static final String KEY_REDUCE_ANIMATIONS = "reduce_animations_mode";
     private static final String KEY_REDUCE_GLASS_EFFECT = "reduce_glass_effect_mode";
     private static final String KEY_PAUSE_AMBIENT_LIGHTING = "pause_ambient_lighting_mode";
+    private static final String KEY_USE_BITCHORD_TAB_TRAY = "use_bitchord_tab_tray";
+    private static final String KEY_MINIMAL_SWIPEABLE_TRAY = "minimal_swipeable_tray";
     private static final String KEY_FIRST_LAUNCH_OPT_DONE = "first_launch_optimization_done";
     private static final String KEY_SELECTED_ENGINE_ID = "selected_chess_engine_id";
     private static final String KEY_MAX_UNLOCKED_PREFIX = "engine_max_unlocked_level_";
@@ -84,6 +86,8 @@ public class SoundAndSettingsManager {
     private boolean reduceAnimations;
     private boolean reduceGlassEffect;
     private boolean pauseAmbientLighting;
+    private boolean useBitChordTabTray;
+    private boolean minimalSwipeableTray;
     private boolean pvpOppositePieces;
     private boolean pvp3DAutoRotate;
     private boolean woodenPieces3D;
@@ -129,6 +133,8 @@ public class SoundAndSettingsManager {
         reduceAnimations = prefs.getBoolean(KEY_REDUCE_ANIMATIONS, false);
         reduceGlassEffect = prefs.getBoolean(KEY_REDUCE_GLASS_EFFECT, false);
         pauseAmbientLighting = prefs.getBoolean(KEY_PAUSE_AMBIENT_LIGHTING, false);
+        useBitChordTabTray = prefs.getBoolean(KEY_USE_BITCHORD_TAB_TRAY, true);
+        minimalSwipeableTray = prefs.getBoolean(KEY_MINIMAL_SWIPEABLE_TRAY, true);
         pvpOppositePieces = prefs.getBoolean(KEY_PVP_OPPOSITE_PIECES, true);
         pvp3DAutoRotate = prefs.getBoolean(KEY_PVP_3D_AUTO_ROTATE, true);
         woodenPieces3D = prefs.getBoolean(KEY_3D_WOODEN_PIECES, true);
@@ -391,6 +397,24 @@ public class SoundAndSettingsManager {
     public void setLowProcessorAmoledMode(boolean enabled) {
         this.lowProcessorAmoledMode = enabled;
         prefs.edit().putBoolean(KEY_LOW_PROCESSOR_AMOLED_MODE, enabled).apply();
+    }
+
+    public boolean isUseBitChordTabTray() {
+        return useBitChordTabTray;
+    }
+
+    public void setUseBitChordTabTray(boolean enabled) {
+        this.useBitChordTabTray = enabled;
+        prefs.edit().putBoolean(KEY_USE_BITCHORD_TAB_TRAY, enabled).apply();
+    }
+
+    public boolean isMinimalSwipeableTray() {
+        return minimalSwipeableTray;
+    }
+
+    public void setMinimalSwipeableTray(boolean enabled) {
+        this.minimalSwipeableTray = enabled;
+        prefs.edit().putBoolean(KEY_MINIMAL_SWIPEABLE_TRAY, enabled).apply();
     }
 
     public int getUiAppearanceMode() {

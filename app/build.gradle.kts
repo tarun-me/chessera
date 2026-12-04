@@ -3,12 +3,6 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.google.services) apply false
-}
-
-val hasGoogleServicesJson = file("google-services.json").exists()
-if (hasGoogleServicesJson) {
-    apply(plugin = "com.google.gms.google-services")
 }
 
 val keystorePropsFile = rootProject.file("keystore.properties")
@@ -43,15 +37,12 @@ android {
         applicationId = "com.example.chessera"
         minSdk = 24
         targetSdk = 37
-        versionCode = 3
-        versionName = "2.6.1"
+        versionCode = 4
+        versionName = "2.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        if (!hasGoogleServicesJson) {
-            // Fallback placeholder so clean public clones can compile offline modes without google-services.json
-            resValue("string", "default_web_client_id", "000000000000-placeholder.apps.googleusercontent.com")
-        }
+
     }
 
     signingConfigs {
@@ -120,16 +111,9 @@ dependencies {
     // iOS 26 Liquid Glass Backdrop Library
     implementation(libs.kyant.backdrop)
 
-    // Firebase Auth & Cloud Firestore (Free Spark Plan via Firebase BoM)
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.auth)
-    implementation(libs.firebase.firestore)
-    implementation(libs.kotlinx.coroutines.play.services)
-
-    // Jetpack Credential Manager + Google ID (replaces deprecated play-services-auth)
-    implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services.auth)
-    implementation(libs.googleid)
+    // FOSS Networking & Custom Tabs OAuth2 PKCE (Apache-2.0)
+    implementation(libs.okhttp)
+    implementation(libs.androidx.browser)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.espresso.core)

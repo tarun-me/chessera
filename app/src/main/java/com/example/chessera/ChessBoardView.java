@@ -350,18 +350,20 @@ public class ChessBoardView extends View {
         goldInlayRect.set(gridLeft - 3.5f, gridTop - 3.5f, gridLeft + gridSize + 3.5f, gridTop + gridSize + 3.5f);
         canvas.drawRoundRect(goldInlayRect, 8f, 8f, inlayGoldPaint);
 
+        final boolean flipped = isBoardFlippedForBlack();
+
         // 6. Engraved Wood-Inlay Coordinates (a-h, 1-8) on the Frame
         if (settingsManager == null || settingsManager.isShowCoordinates()) {
             coordPaint.setTextSize(frameSize * 0.44f);
             float textOffset = (coordPaint.descent() + coordPaint.ascent()) / 2f;
 
             for (int i = 0; i < 8; i++) {
-                String fileLabel = String.valueOf((char) ('A' + i));
+                String fileLabel = String.valueOf((char) ('A' + toBoardIndex(i, flipped)));
                 float fileX = gridLeft + (i + 0.5f) * squareSize;
                 canvas.drawText(fileLabel, fileX, outerFrameRect.bottom - (frameSize * 0.46f) - textOffset, coordPaint);
                 canvas.drawText(fileLabel, fileX, outerFrameRect.top + (frameSize * 0.48f) - textOffset, coordPaint);
 
-                String rankLabel = String.valueOf(8 - i);
+                String rankLabel = String.valueOf(8 - toBoardIndex(i, flipped));
                 float rankY = gridTop + (i + 0.5f) * squareSize - textOffset;
                 canvas.drawText(rankLabel, outerFrameRect.left + (frameSize * 0.46f), rankY, coordPaint);
                 canvas.drawText(rankLabel, outerFrameRect.right - (frameSize * 0.46f), rankY, coordPaint);
@@ -382,8 +384,10 @@ public class ChessBoardView extends View {
 
         for (int r = 0; r < 8; r++) {
             for (int c = 0; c < 8; c++) {
-                float left = gridLeft + c * squareSize;
-                float top = gridTop + r * squareSize;
+                int dr = toDisplayIndex(r, flipped);
+                int dc = toDisplayIndex(c, flipped);
+                float left = gridLeft + dc * squareSize;
+                float top = gridTop + dr * squareSize;
                 float right = left + squareSize;
                 float bottom = top + squareSize;
 
@@ -480,8 +484,8 @@ public class ChessBoardView extends View {
         // 8. Draw 3D Legal Move Dots & Capture Rings (if enabled in Settings)
         if (reviewPreviewGame == null && (settingsManager == null || settingsManager.isShowLegalMoves())) {
             for (int[] target : legalTargets) {
-                float cx = gridLeft + (target[1] + 0.5f) * squareSize;
-                float cy = gridTop + (target[0] + 0.5f) * squareSize;
+                float cx = gridLeft + (toDisplayIndex(target[1], flipped) + 0.5f) * squareSize;
+                float cy = gridTop + (toDisplayIndex(target[0], flipped) + 0.5f) * squareSize;
                 if (activeGame.getPieceAt(target[0], target[1]) == '.') {
                     float radius = squareSize * 0.16f;
                     dotPaint.setShader(new RadialGradient(
@@ -500,8 +504,12 @@ public class ChessBoardView extends View {
         // 9. Draw Smoothly Spring-Animating Moving Piece in Flight (with Elevated 3D Arc Lift & Shadow)
         if (isAnimating && animatingPiece != '.') {
             float clampedProgress = Math.max(0f, Math.min(1.04f, animProgress));
-            float curCol = animFromC + (animToC - animFromC) * clampedProgress;
-            float curRow = animFromR + (animToR - animFromR) * clampedProgress;
+            float startDc = toDisplayIndex(animFromC, flipped);
+            float endDc = toDisplayIndex(animToC, flipped);
+            float startDr = toDisplayIndex(animFromR, flipped);
+            float endDr = toDisplayIndex(animToR, flipped);
+            float curCol = startDc + (endDc - startDc) * clampedProgress;
+            float curRow = startDr + (endDr - startDr) * clampedProgress;
             float curLeft = gridLeft + curCol * squareSize;
             float curTop = gridTop + curRow * squareSize;
 
@@ -529,9 +537,10 @@ public class ChessBoardView extends View {
     }
 
     private void drawDestinationSquareBadge(Canvas canvas) {
+        boolean flipped = isBoardFlippedForBlack();
         float badgeRadius = squareSize * 0.195f;
-        float cx = gridLeft + (lastToC + 0.80f) * squareSize;
-        float cy = gridTop + (lastToR + 0.20f) * squareSize;
+        float cx = gridLeft + (toDisplayIndex(lastToC, flipped) + 0.80f) * squareSize;
+        float cy = gridTop + (toDisplayIndex(lastToR, flipped) + 0.20f) * squareSize;
 
         cx = Math.min(cx, gridLeft + gridSize - badgeRadius - 3f);
         cy = Math.max(cy, gridTop + badgeRadius + 3f);
@@ -553,10 +562,11 @@ public class ChessBoardView extends View {
     }
 
     private void drawBestMoveArrow(Canvas canvas) {
-        float startX = gridLeft + (bestFromC + 0.5f) * squareSize;
-        float startY = gridTop + (bestFromR + 0.5f) * squareSize;
-        float endX = gridLeft + (bestToC + 0.5f) * squareSize;
-        float endY = gridTop + (bestToR + 0.5f) * squareSize;
+        boolean flipped = isBoardFlippedForBlack();
+        float startX = gridLeft + (toDisplayIndex(bestFromC, flipped) + 0.5f) * squareSize;
+        float startY = gridTop + (toDisplayIndex(bestFromR, flipped) + 0.5f) * squareSize;
+        float endX = gridLeft + (toDisplayIndex(bestToC, flipped) + 0.5f) * squareSize;
+        float endY = gridTop + (toDisplayIndex(bestToR, flipped) + 0.5f) * squareSize;
 
         float dx = endX - startX;
         float dy = endY - startY;
@@ -642,6 +652,8 @@ public class ChessBoardView extends View {
         gridSize = boardWidth - (frameSize * 2f);
         squareSize = gridSize / 8f;
 
+        final boolean flipped = isBoardFlippedForBlack();
+
         // Monospace minimal coordinates
         if (settingsManager == null || settingsManager.isShowCoordinates()) {
             Paint flatCoord = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -651,11 +663,11 @@ public class ChessBoardView extends View {
             flatCoord.setColor(Color.parseColor(isLightNothing ? "#484850" : "#8E8E93"));
             float textOffset = (flatCoord.descent() + flatCoord.ascent()) / 2f;
             for (int i = 0; i < 8; i++) {
-                String fileLabel = String.valueOf((char) ('a' + i));
+                String fileLabel = String.valueOf((char) ('a' + toBoardIndex(i, flipped)));
                 float fileX = gridLeft + (i + 0.5f) * squareSize;
                 canvas.drawText(fileLabel, fileX, outerFrameRect.bottom - frameSize * 0.48f - textOffset, flatCoord);
 
-                String rankLabel = String.valueOf(8 - i);
+                String rankLabel = String.valueOf(8 - toBoardIndex(i, flipped));
                 float rankY = gridTop + (i + 0.5f) * squareSize - textOffset;
                 canvas.drawText(rankLabel, outerFrameRect.left + frameSize * 0.48f, rankY, flatCoord);
             }
@@ -682,8 +694,10 @@ public class ChessBoardView extends View {
 
         for (int r = 0; r < 8; r++) {
             for (int c = 0; c < 8; c++) {
-                float left = gridLeft + c * squareSize;
-                float top = gridTop + r * squareSize;
+                int dr = toDisplayIndex(r, flipped);
+                int dc = toDisplayIndex(c, flipped);
+                float left = gridLeft + dc * squareSize;
+                float top = gridTop + dr * squareSize;
                 float right = left + squareSize;
                 float bottom = top + squareSize;
 
@@ -740,8 +754,8 @@ public class ChessBoardView extends View {
         // Minimal Legal Move Dots (Flat Monochrome + Nothing Red Capture Ring)
         if (reviewPreviewGame == null && (settingsManager == null || settingsManager.isShowLegalMoves())) {
             for (int[] target : legalTargets) {
-                float cx = gridLeft + (target[1] + 0.5f) * squareSize;
-                float cy = gridTop + (target[0] + 0.5f) * squareSize;
+                float cx = gridLeft + (toDisplayIndex(target[1], flipped) + 0.5f) * squareSize;
+                float cy = gridTop + (toDisplayIndex(target[0], flipped) + 0.5f) * squareSize;
                 if (activeGame.getPieceAt(target[0], target[1]) == '.') {
                     flatFill.setColor(Color.parseColor(isLightNothing ? "#99111114" : "#CCFFFFFF"));
                     canvas.drawCircle(cx, cy, squareSize * 0.13f, flatFill);
@@ -887,9 +901,12 @@ public class ChessBoardView extends View {
 
         triggerSquareRipple(event.getX(), event.getY());
 
-        int col = (int) (touchX / squareSize);
-        int row = (int) (touchY / squareSize);
-        if (row < 0 || row > 7 || col < 0 || col > 7) return true;
+        int displayCol = (int) (touchX / squareSize);
+        int displayRow = (int) (touchY / squareSize);
+        if (displayRow < 0 || displayRow > 7 || displayCol < 0 || displayCol > 7) return true;
+        boolean flipped = isBoardFlippedForBlack();
+        int col = toBoardIndex(displayCol, flipped);
+        int row = toBoardIndex(displayRow, flipped);
 
         char clickedPiece = game.getPieceAt(row, col);
 
@@ -936,6 +953,18 @@ public class ChessBoardView extends View {
             }
         }
         return true;
+    }
+
+    private boolean isBoardFlippedForBlack() {
+        return game != null && game.isOnlineMultiplayerMode() && !game.isOnlinePlayerWhite();
+    }
+
+    private int toDisplayIndex(int boardIndex, boolean flipped) {
+        return flipped ? (7 - boardIndex) : boardIndex;
+    }
+
+    private int toBoardIndex(int displayIndex, boolean flipped) {
+        return flipped ? (7 - displayIndex) : displayIndex;
     }
 
     private boolean canSelectPiece(char piece) {

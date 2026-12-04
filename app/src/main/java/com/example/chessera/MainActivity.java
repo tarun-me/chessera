@@ -1,7 +1,9 @@
 package com.example.chessera;
 
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -30,9 +32,23 @@ public class MainActivity extends AppCompatActivity {
     private boolean stockfishReady = false;
     private chessGame game;
     private SoundAndSettingsManager settingsManager;
+    private LocalProfileManager localProfileManager;
+    private LocalHistoryDb localHistoryDb;
+    private TokenVault tokenVault;
+    private LichessAuthManager lichessAuthManager;
+    private LichessBoardClient lichessBoardClient;
+    private LichessFriendManager lichessFriendManager;
+    private LichessChallengeManager lichessChallengeManager;
+    private LichessRoomManager lichessRoomManager;
     private ChessBoardView chessBoardView;
     private ChessBoard3DView chessBoard3DView;
     private ComposeUiController uiController;
+
+    private volatile boolean isActivityInForeground = true;
+    private volatile String activeLichessGameId = null;
+    private volatile String activeLichessWhiteName = "White";
+    private volatile String activeLichessBlackName = "Black";
+    private volatile boolean lichessMatchFinished = false;
 
     private boolean isPlayingGame = false;
     private int aiRequestId = 0;
@@ -70,6 +86,15 @@ public class MainActivity extends AppCompatActivity {
         setRequestedOrientation(preferredBaseOrientation());
 
         settingsManager = new SoundAndSettingsManager(this);
+        localProfileManager = new LocalProfileManager(this);
+        localHistoryDb = new LocalHistoryDb(this);
+        tokenVault = new TokenVault(this);
+        lichessAuthManager = new LichessAuthManager(this, tokenVault);
+        lichessBoardClient = new LichessBoardClient();
+        lichessFriendManager = new LichessFriendManager();
+        lichessChallengeManager = new LichessChallengeManager();
+        lichessRoomManager = new LichessRoomManager();
+        settingsManager.setPlayerName(localProfileManager.getDisplayName());
         game = new chessGame("standard");
 
         uiController = new ComposeUiController(
@@ -185,10 +210,15 @@ public class MainActivity extends AppCompatActivity {
         );
 
         uiController.setBoard3DInstalled(Board3DDownloader.isInstalled(this));
-        uiController.setOnStartOnlineMultiplayer((roomCode, isLocalWhite, opponentName, initialSerializedState) -> {
-            startOnlineMultiplayerMatch(roomCode, isLocalWhite, opponentName, initialSerializedState);
-            return Unit.INSTANCE;
-        });
+        wireLocalAndLichessUiCallbacks();
+        refreshLocalProfileAndHistoryUi();
+        if (lichessAuthManager.isLinked()) {
+            uiController.setLichessLinked(true);
+            uiController.setLichessAccountSummary(lichessAuthManager.getCachedSummary());
+            uiController.setMissingLichessChallengeScope(!lichessAuthManager.hasFriendChallengeScope());
+            refreshLichessProfileInternal(false);
+            ensurePersistentLichessEventStream();
+        }
 
         chessBoardView = new ChessBoardView(this, game, settingsManager, (fen, isGameOver, statusMsg) ->
                 handlePlayerMoveCompleted(fen, isGameOver, statusMsg, false)
@@ -246,6 +276,8 @@ public class MainActivity extends AppCompatActivity {
         // Defer heavy background engine WebView/download until after first frame & opening animation settle
         mainHandler.postDelayed(() -> {
             if (isFinishing() || isDestroyed()) return;
+            handleLichessRedirectIfPresent(getIntent());
+            handleRoomDeepLinkIfPresent(getIntent());
             fallbackAiExecutor.execute(() -> ChesseraUpdateManager.INSTANCE.cleanupCachedUpdates(this));
             EngineDownloader.EngineSpec initialSpec = EngineDownloader.findEngineById(settingsManager.getSelectedEngineId());
             if (!initialSpec.isBuiltIn && EngineDownloader.isEngineInstalled(this, initialSpec)) {
@@ -375,15 +407,21 @@ public class MainActivity extends AppCompatActivity {
     private boolean usedUndoInCurrentMatch = false;
 
     private void recordCompletedGameResult() {
+        if (game.isOnlineMultiplayerMode()) {
+            return; // Lichess outcomes & history are persisted cleanly by finishLichessMatch()
+        }
         uiController.setUnlockNoticeMessage(null);
         boolean inCheck = game.isKingInCheck(game.isWhiteTurn());
         String reason = game.getGameOverReason();
+        String pgnResult;
         if (!inCheck || (reason != null && reason.startsWith("Draw"))) {
+            pgnResult = "1/2-1/2";
             settingsManager.recordGameOutcome(false, true);
             String badge = (reason != null && !reason.isEmpty()) ? reason + " 🤝" : "Draw 🤝";
             settingsManager.recordMatchToHistory(game, badge);
         } else {
             boolean whiteWon = !game.isWhiteTurn();
+            pgnResult = whiteWon ? "1-0" : "0-1";
             settingsManager.recordGameOutcome(whiteWon, false);
             settingsManager.recordMatchToHistory(game, whiteWon ? "Victory 🏆" : "Checkmate");
 
@@ -408,7 +446,27 @@ public class MainActivity extends AppCompatActivity {
         }
         // Expire one-time cracked-ice temporary level pass once the match concludes
         settingsManager.consumeTemporaryLevelUnlock();
-        ChesseraAuthManager.syncCareerProgressToAccountAsync(this);
+
+        String storageMode = game.isFreestyleMode()
+                ? LocalProfileManager.MODE_FREESTYLE
+                : (game.isPassAndPlayMode() ? LocalProfileManager.MODE_PASS_AND_PLAY : LocalProfileManager.MODE_AI);
+        String whitePlayer = localProfileManager.getDisplayName();
+        String blackPlayer = game.isFreestyleMode()
+                ? "Freestyle Black"
+                : (game.isPassAndPlayMode()
+                    ? "Player 2"
+                    : EngineDownloader.findEngineById(settingsManager.getSelectedEngineId()).displayName);
+        localProfileManager.recordOutcome(storageMode, pgnResult, true);
+        localHistoryDb.insertGame(
+                whitePlayer,
+                blackPlayer,
+                storageMode,
+                pgnResult,
+                extractUciMovesFromGame(game),
+                game.toFEN(),
+                System.currentTimeMillis()
+        );
+        refreshLocalProfileAndHistoryUi();
     }
 
     private void handlePlayerMoveCompleted(String fen, boolean isGameOver, String statusMsg, boolean from3DBoard) {
@@ -443,9 +501,19 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (game.isOnlineMultiplayerMode()) {
-            ChesseraAuthUser curUser = ChesseraAuthManager.INSTANCE.currentAuthUserSnapshot(this);
-            String moverUid = (curUser != null) ? curUser.getUid() : "local";
-            ChesseraMultiplayerManager.INSTANCE.publishLocalMove(game, moverUid, statusMsg);
+            if (activeLichessGameId != null && !lichessMatchFinished) {
+                chessGame.MoveAnalysisRecord lastRec = game.getLastMoveRecord();
+                if (lastRec != null && lastRec.playedMoveUci != null && !lastRec.playedMoveUci.isEmpty()) {
+                    lichessBoardClient.sendMove(activeLichessGameId, lastRec.playedMoveUci, (success, message) -> {
+                        if (!success && message != null && !message.isEmpty()) {
+                            uiController.setLichessNonBlockingNotice(message);
+                        } else {
+                            uiController.setLichessNonBlockingNotice(null);
+                        }
+                    });
+                }
+            }
+            return;
         }
 
         if (isGameOver) {
@@ -487,6 +555,8 @@ public class MainActivity extends AppCompatActivity {
                 chessBoard3DView.setCameraLocked(settingsManager.isBoard3DLockCamera());
             }
             uiController.set3DBoardMode(true);
+            localProfileManager.setPreferredBoardMode(LocalProfileManager.BOARD_MODE_3D);
+            uiController.setLocalProfileSnapshot(localProfileManager.getSnapshot());
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             sync3DCameraForTurn(true);
             List<chessGame.MoveAnalysisRecord> logs = game.getMoveAnalysisLog();
@@ -502,6 +572,8 @@ public class MainActivity extends AppCompatActivity {
             }
         } else {
             uiController.set3DBoardMode(false);
+            localProfileManager.setPreferredBoardMode(LocalProfileManager.BOARD_MODE_2D);
+            uiController.setLocalProfileSnapshot(localProfileManager.getSnapshot());
             setRequestedOrientation(preferredBaseOrientation());
             chessBoardView.invalidate();
         }
@@ -688,30 +760,677 @@ public class MainActivity extends AppCompatActivity {
         hideSystemStatusBarForGameplay();
     }
 
-    private void startOnlineMultiplayerMatch(
-            String roomCode,
-            boolean isLocalWhite,
-            String opponentName,
-            String initialSerializedState
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleLichessRedirectIfPresent(intent);
+        handleRoomDeepLinkIfPresent(intent);
+    }
+
+    private void wireLocalAndLichessUiCallbacks() {
+        uiController.setOnSaveLocalProfile((name, colorArgb, boardMode) -> {
+            settingsManager.playClickSound();
+            String savedName = localProfileManager.setDisplayName(name);
+            localProfileManager.setAccentColorArgb(colorArgb);
+            localProfileManager.setPreferredBoardMode(boardMode);
+            settingsManager.setPlayerName(savedName);
+            boolean wants3D = LocalProfileManager.BOARD_MODE_3D.equals(LocalProfileManager.normalizeBoardMode(boardMode));
+            if (wants3D != uiController.is3DBoardMode() && (!wants3D || Board3DDownloader.isInstalled(this))) {
+                handleToggle3DBoard(wants3D);
+            }
+            refreshLocalProfileAndHistoryUi();
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnLaunchLichessLogin(() -> {
+            settingsManager.playClickSound();
+            uiController.setLichessAuthStatusMessage(null);
+            uiController.setLichessAuthBusy(true);
+            lichessAuthManager.launchLogin(this, new LichessAuthManager.AuthCallback() {
+                @Override
+                public void onSuccess(TokenVault.LichessAccountSummary summary) {
+                    uiController.setLichessAuthBusy(false);
+                }
+
+                @Override
+                public void onError(String message) {
+                    uiController.setLichessAuthBusy(false);
+                    uiController.setLichessAuthStatusMessage(message);
+                    uiController.setLichessSearchStatus(message);
+                }
+            });
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnRefreshLichessProfile(() -> {
+            settingsManager.playClickSound();
+            refreshLichessProfileInternal(true);
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnDisconnectLichess(() -> {
+            settingsManager.playClickSound();
+            uiController.setLichessAuthBusy(true);
+            lichessBoardClient.stopAll();
+            lichessChallengeManager.stopEventStream();
+            lichessChallengeManager.cancelOutgoingStreamOnly();
+            LichessChallengeManager.dismissIncomingInviteNotification(this);
+            lichessAuthManager.disconnect((revokedRemotely, message) -> {
+                uiController.setLichessAuthBusy(false);
+                uiController.setLichessLinked(false);
+                uiController.setMissingLichessChallengeScope(false);
+                uiController.setLichessAccountSummary(null);
+                uiController.setLichessAuthStatusMessage(message);
+                uiController.setLichessSearching(false);
+                uiController.setLichessSearchStatus(null);
+                uiController.setLichessFriendsList(new ArrayList<>());
+                uiController.setIncomingLichessInvite(null);
+                uiController.setWaitingChallengeId(null);
+                uiController.setWaitingChallengeOpponent(null);
+                uiController.setHostedRoomPayload(null);
+                uiController.setOpenChallengeResult(null);
+                uiController.setRefreshTrigger(uiController.getRefreshTrigger() + 1);
+            });
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnStartLichessSearch((timeMin, incSec, rated) -> {
+            settingsManager.playClickSound();
+            startLichessMatchmaking(timeMin, incSec, rated);
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnCancelLichessSearch(() -> {
+            lichessBoardClient.cancelSearch();
+            uiController.setLichessSearching(false);
+            uiController.setLichessSearchStatus(null);
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnRefreshLichessFriends(() -> {
+            refreshLichessFriendsList();
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnFollowLichessFriend(username -> {
+            String token = lichessAuthManager.getAccessToken();
+            uiController.setLichessFriendsStatusMessage("Following " + username + "...");
+            lichessFriendManager.followUser(token, username, (ok, msg) -> {
+                uiController.setLichessFriendsStatusMessage(msg);
+                if (ok) refreshLichessFriendsList();
+            });
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnUnfollowLichessFriend(username -> {
+            String token = lichessAuthManager.getAccessToken();
+            uiController.setLichessFriendsStatusMessage("Updating friends...");
+            lichessFriendManager.unfollowUser(token, username, (ok, msg) -> {
+                uiController.setLichessFriendsStatusMessage(msg);
+                if (ok) refreshLichessFriendsList();
+            });
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnSendDirectLichessChallenge((targetUser, limitSec, incSec, color, rated) -> {
+            sendDirectLichessChallenge(targetUser, limitSec, incSec, color, rated, false);
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnCancelWaitingLichessChallenge(() -> {
+            String cid = uiController.getWaitingChallengeId();
+            uiController.setWaitingChallengeId(null);
+            uiController.setWaitingChallengeOpponent(null);
+            String token = lichessAuthManager.getAccessToken();
+            lichessChallengeManager.cancelChallenge(token, cid, (ok, msg) -> {
+                uiController.setLichessFriendsStatusMessage(msg);
+                uiController.setRoomStatusMessage(msg);
+            });
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnAcceptIncomingLichessInvite(() -> {
+            LichessChallengeManager.IncomingChallenge ch = uiController.getIncomingLichessInvite();
+            if (ch == null) return Unit.INSTANCE;
+            uiController.setIncomingLichessInvite(null);
+            LichessChallengeManager.dismissIncomingInviteNotification(this);
+            String token = lichessAuthManager.getAccessToken();
+            lichessChallengeManager.acceptChallenge(token, ch.id, (ok, msg) -> {
+                if (!ok) {
+                    uiController.setLichessFriendsStatusMessage(msg);
+                    uiController.setRoomStatusMessage(msg);
+                }
+            });
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnDeclineIncomingLichessInvite(() -> {
+            LichessChallengeManager.IncomingChallenge ch = uiController.getIncomingLichessInvite();
+            if (ch == null) return Unit.INSTANCE;
+            uiController.setIncomingLichessInvite(null);
+            LichessChallengeManager.dismissIncomingInviteNotification(this);
+            String token = lichessAuthManager.getAccessToken();
+            lichessChallengeManager.declineChallenge(token, ch.id, (ok, msg) -> {});
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnCreateHostedRoom((limitSec, incSec, hostColor, rated, autoAccept) -> {
+            TokenVault.LichessAccountSummary summary = lichessAuthManager.getCachedSummary();
+            String hostUser = summary != null ? summary.username : "";
+            if (hostUser.isEmpty()) {
+                uiController.setRoomStatusMessage("Sync your Lichess username first.");
+                return Unit.INSTANCE;
+            }
+            try {
+                LichessRoomManager.RoomPayload payload = LichessRoomManager.encodeRoomCode(
+                        hostUser, limitSec, incSec, hostColor, rated
+                );
+                uiController.setHostedRoomAutoAccept(autoAccept);
+                uiController.setHostedRoomPayload(payload);
+                uiController.setRoomStatusMessage(null);
+                ensurePersistentLichessEventStream();
+            } catch (Exception e) {
+                uiController.setRoomStatusMessage("Could not generate room code.");
+            }
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnHostedRoomAutoAcceptChanged(auto -> {
+            uiController.setHostedRoomAutoAccept(auto);
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnCloseHostedRoom(() -> {
+            uiController.setHostedRoomPayload(null);
+            uiController.setRoomStatusMessage(null);
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnJoinRoomCode(rawCode -> {
+            LichessRoomManager.RoomPayload payload = LichessRoomManager.decodeRoomCode(rawCode);
+            if (payload == null) {
+                uiController.setRoomStatusMessage("Invalid Chessera Room Code. Check the CH-... code.");
+                return Unit.INSTANCE;
+            }
+            TokenVault.LichessAccountSummary summary = lichessAuthManager.getCachedSummary();
+            String myUser = summary != null ? summary.username : "";
+            if (!myUser.isEmpty() && payload.hostUsername.equalsIgnoreCase(myUser)) {
+                uiController.setRoomStatusMessage("Cannot join your own Room Code.");
+                return Unit.INSTANCE;
+            }
+            uiController.setRoomStatusMessage("Challenging host " + payload.hostUsername + "...");
+            String guestColor = LichessRoomManager.invertColorForJoiner(payload.hostColor);
+            sendDirectLichessChallenge(
+                    payload.hostUsername,
+                    payload.clockLimitSeconds,
+                    payload.clockIncrementSeconds,
+                    guestColor,
+                    payload.rated,
+                    true
+            );
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnCreateOpenWebLink((limitSec, incSec) -> {
+            String token = lichessAuthManager.getAccessToken();
+            uiController.setRoomStatusMessage("Creating open Lichess challenge...");
+            ensurePersistentLichessEventStream();
+            lichessRoomManager.createOpenChallenge(token, limitSec, incSec, new LichessRoomManager.OpenChallengeCallback() {
+                @Override
+                public void onCreated(LichessRoomManager.OpenChallengeResult result) {
+                    uiController.setOpenChallengeResult(result);
+                    uiController.setRoomStatusMessage("Open link ready — share with opponent and tap Join My Seat.");
+                }
+
+                @Override
+                public void onError(String message) {
+                    uiController.setRoomStatusMessage(message);
+                }
+            });
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnClearOpenWebLink(() -> {
+            uiController.setOpenChallengeResult(null);
+            uiController.setRoomStatusMessage(null);
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnOpenExternalWebUrl(url -> {
+            ensurePersistentLichessEventStream();
+            lichessAuthManager.openExternalWebUrl(this, url);
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnLichessResign(() -> {
+            if (activeLichessGameId != null && !lichessMatchFinished) {
+                settingsManager.playClickSound();
+                lichessBoardClient.resignGame(activeLichessGameId, (ok, msg) -> {
+                    if (!ok && msg != null && !msg.isEmpty()) {
+                        uiController.setLichessNonBlockingNotice(msg);
+                    }
+                });
+            }
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnLichessAbort(() -> {
+            if (activeLichessGameId != null && !lichessMatchFinished) {
+                settingsManager.playClickSound();
+                lichessBoardClient.abortGame(activeLichessGameId, (ok, msg) -> {
+                    if (!ok && msg != null && !msg.isEmpty()) {
+                        uiController.setLichessNonBlockingNotice(msg);
+                    }
+                });
+            }
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnLichessDraw(() -> {
+            if (activeLichessGameId != null && !lichessMatchFinished) {
+                settingsManager.playClickSound();
+                lichessBoardClient.offerOrAcceptDraw(activeLichessGameId, (ok, msg) -> {
+                    if (ok) {
+                        uiController.setLichessNonBlockingNotice(
+                                uiController.getLichessOpponentOfferedDraw()
+                                        ? "Draw accepted"
+                                        : "Draw offer sent to opponent"
+                        );
+                        uiController.setLichessOpponentOfferedDraw(false);
+                    } else if (msg != null && !msg.isEmpty()) {
+                        uiController.setLichessNonBlockingNotice(msg);
+                    }
+                });
+            }
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnLoadLocalHistoryGame(gameId -> {
+            loadLocalHistoryGame(gameId);
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnDeleteLocalHistoryGame(gameId -> {
+            settingsManager.playClickSound();
+            localHistoryDb.deleteGame(gameId);
+            refreshLocalProfileAndHistoryUi();
+            return Unit.INSTANCE;
+        });
+
+        uiController.setOnClearLocalHistory(() -> {
+            localHistoryDb.clearAll();
+            refreshLocalProfileAndHistoryUi();
+            return Unit.INSTANCE;
+        });
+    }
+
+    private void refreshLocalProfileAndHistoryUi() {
+        uiController.setLocalProfileSnapshot(localProfileManager.getSnapshot());
+        uiController.setLocalHistoryGames(localHistoryDb.getAllGames());
+        uiController.setRefreshTrigger(uiController.getRefreshTrigger() + 1);
+    }
+
+    private void handleLichessRedirectIfPresent(Intent intent) {
+        if (!LichessAuthManager.isLichessRedirectIntent(intent)) {
+            return;
+        }
+        Uri redirectUri = intent.getData();
+        intent.setData(null);
+        uiController.setLichessAuthBusy(true);
+        uiController.setLichessAuthStatusMessage("Completing Lichess sign-in...");
+        uiController.setLichessSearchStatus("Completing Lichess sign-in...");
+
+        lichessAuthManager.handleAuthRedirect(redirectUri, new LichessAuthManager.AuthCallback() {
+            @Override
+            public void onSuccess(TokenVault.LichessAccountSummary summary) {
+                uiController.setLichessAuthBusy(false);
+                uiController.setLichessLinked(true);
+                uiController.setLichessAccountSummary(summary);
+                uiController.setMissingLichessChallengeScope(!lichessAuthManager.hasFriendChallengeScope());
+                uiController.setLichessAuthStatusMessage("Connected as " + summary.username);
+                uiController.setLichessSearchStatus(null);
+                ensurePersistentLichessEventStream();
+                uiController.setRefreshTrigger(uiController.getRefreshTrigger() + 1);
+            }
+
+            @Override
+            public void onError(String message) {
+                uiController.setLichessAuthBusy(false);
+                uiController.setLichessLinked(lichessAuthManager.isLinked());
+                uiController.setLichessAuthStatusMessage(message);
+                uiController.setLichessSearchStatus(message);
+            }
+        });
+    }
+
+    private void refreshLichessProfileInternal(boolean userInitiated) {
+        if (userInitiated) {
+            uiController.setLichessAuthBusy(true);
+            uiController.setLichessAuthStatusMessage("Refreshing Lichess profile...");
+        }
+        lichessAuthManager.refreshAccountProfile(new LichessAuthManager.AuthCallback() {
+            @Override
+            public void onSuccess(TokenVault.LichessAccountSummary summary) {
+                uiController.setLichessAuthBusy(false);
+                uiController.setLichessLinked(true);
+                uiController.setLichessAccountSummary(summary);
+                uiController.setMissingLichessChallengeScope(!lichessAuthManager.hasFriendChallengeScope());
+                ensurePersistentLichessEventStream();
+                if (userInitiated) {
+                    uiController.setLichessAuthStatusMessage("Ratings synced from Lichess.");
+                }
+                uiController.setRefreshTrigger(uiController.getRefreshTrigger() + 1);
+            }
+
+            @Override
+            public void onError(String message) {
+                uiController.setLichessAuthBusy(false);
+                boolean stillLinked = lichessAuthManager.isLinked();
+                uiController.setLichessLinked(stillLinked);
+                if (!stillLinked) {
+                    uiController.setLichessAccountSummary(null);
+                }
+                if (userInitiated || !stillLinked) {
+                    uiController.setLichessAuthStatusMessage(message);
+                }
+            }
+        });
+    }
+
+    private void handleRoomDeepLinkIfPresent(Intent intent) {
+        String roomCode = LichessAuthManager.extractRoomCodeFromIntent(intent);
+        if (roomCode == null || roomCode.isEmpty()) return;
+        intent.setData(null);
+        uiController.setPendingJoinRoomCodeInput(roomCode);
+        uiController.setMultiplayerInitialTab(2);
+        uiController.setShowOnlineMultiplayerModal(true);
+        uiController.setRoomStatusMessage("Loaded Room Code from link. Tap Join Room to challenge host.");
+    }
+
+    private void refreshLichessFriendsList() {
+        String token = lichessAuthManager.getAccessToken();
+        if (token == null || token.trim().isEmpty()) {
+            uiController.setLichessFriendsStatusMessage("Connect Lichess first.");
+            return;
+        }
+        uiController.setLoadingLichessFriends(true);
+        uiController.setLichessFriendsStatusMessage(null);
+        lichessFriendManager.fetchFriendsWithLiveStatus(token, new LichessFriendManager.FriendsCallback() {
+            @Override
+            public void onLoaded(List<LichessFriendManager.FriendEntry> friends) {
+                uiController.setLoadingLichessFriends(false);
+                uiController.setLichessFriendsList(friends);
+            }
+
+            @Override
+            public void onError(String message) {
+                uiController.setLoadingLichessFriends(false);
+                uiController.setLichessFriendsStatusMessage(message);
+            }
+        });
+    }
+
+    private void sendDirectLichessChallenge(
+            String targetUsername,
+            int clockLimitSec,
+            int clockIncSec,
+            String color,
+            boolean rated,
+            boolean fromRoomJoin
+    ) {
+        String token = lichessAuthManager.getAccessToken();
+        TokenVault.LichessAccountSummary summary = lichessAuthManager.getCachedSummary();
+        String selfUser = summary != null ? summary.username : "";
+        ensurePersistentLichessEventStream();
+
+        uiController.setWaitingChallengeOpponent(targetUsername);
+        uiController.setWaitingChallengeId("");
+
+        lichessChallengeManager.sendDirectChallenge(
+                token,
+                selfUser,
+                targetUsername,
+                clockLimitSec,
+                clockIncSec,
+                color,
+                rated,
+                new LichessChallengeManager.OutgoingChallengeListener() {
+                    @Override
+                    public void onChallengeWaiting(String challengeId, String opponentUsername) {
+                        uiController.setWaitingChallengeId(challengeId);
+                        uiController.setWaitingChallengeOpponent(opponentUsername);
+                    }
+
+                    @Override
+                    public void onChallengeAcceptedOrStarted() {
+                        uiController.setWaitingChallengeId(null);
+                        uiController.setWaitingChallengeOpponent(null);
+                    }
+
+                    @Override
+                    public void onChallengeFailedOrEnded(String message) {
+                        uiController.setWaitingChallengeId(null);
+                        uiController.setWaitingChallengeOpponent(null);
+                        if (fromRoomJoin) {
+                            uiController.setRoomStatusMessage(message);
+                        } else {
+                            uiController.setLichessFriendsStatusMessage(message);
+                        }
+                    }
+                }
+        );
+    }
+
+    private void ensurePersistentLichessEventStream() {
+        String token = lichessAuthManager.getAccessToken();
+        if (token == null || token.trim().isEmpty()) return;
+        TokenVault.LichessAccountSummary summary = lichessAuthManager.getCachedSummary();
+        String selfUser = summary != null ? summary.username : "";
+
+        lichessChallengeManager.startEventStream(token, selfUser, new LichessChallengeManager.EventStreamListener() {
+            @Override
+            public void onIncomingChallenge(LichessChallengeManager.IncomingChallenge challenge) {
+                LichessRoomManager.RoomPayload hosted = uiController.getHostedRoomPayload();
+                if (hosted != null
+                        && uiController.getHostedRoomAutoAccept()
+                        && LichessRoomManager.matchesHostedRoom(hosted, challenge)) {
+                    String currentTok = lichessAuthManager.getAccessToken();
+                    uiController.setRoomStatusMessage("Friend " + challenge.challengerUsername + " joined — accepting...");
+                    lichessChallengeManager.acceptChallenge(currentTok, challenge.id, (ok, msg) -> {
+                        if (!ok) uiController.setRoomStatusMessage(msg);
+                    });
+                    return;
+                }
+
+                uiController.setIncomingLichessInvite(challenge);
+                if (!isActivityInForeground) {
+                    LichessChallengeManager.showIncomingInviteNotification(MainActivity.this, challenge);
+                }
+            }
+
+            @Override
+            public void onChallengeCanceled(String challengeId) {
+                LichessChallengeManager.IncomingChallenge current = uiController.getIncomingLichessInvite();
+                if (current != null && challengeId.equals(current.id)) {
+                    uiController.setIncomingLichessInvite(null);
+                    LichessChallengeManager.dismissIncomingInviteNotification(MainActivity.this);
+                    uiController.setLichessFriendsStatusMessage("Challenge was canceled.");
+                }
+                if (challengeId.equals(uiController.getWaitingChallengeId())) {
+                    uiController.setWaitingChallengeId(null);
+                    uiController.setWaitingChallengeOpponent(null);
+                }
+            }
+
+            @Override
+            public void onChallengeDeclined(String challengeId, String reason) {
+                if (challengeId.equals(uiController.getWaitingChallengeId())) {
+                    String opp = uiController.getWaitingChallengeOpponent();
+                    uiController.setWaitingChallengeId(null);
+                    uiController.setWaitingChallengeOpponent(null);
+                    String msg = (opp != null ? opp : "Opponent") + " declined (" + reason + ").";
+                    uiController.setLichessFriendsStatusMessage(msg);
+                    uiController.setRoomStatusMessage(msg);
+                }
+            }
+
+            @Override
+            public void onGameStart(String gameId) {
+                handleUnifiedLichessGameStart(gameId);
+            }
+
+            @Override
+            public void onStreamStatusNotice(String notice) {
+                uiController.setLichessSearchStatus(notice);
+                if (isPlayingGame && game.isOnlineMultiplayerMode()) {
+                    uiController.setLichessNonBlockingNotice(notice);
+                }
+            }
+
+            @Override
+            public void onAuthExpired() {
+                uiController.setLichessLinked(false);
+                uiController.setLichessAccountSummary(null);
+                uiController.setLichessAuthStatusMessage("Lichess token expired. Please reconnect.");
+            }
+        });
+    }
+
+    private void handleUnifiedLichessGameStart(String gameId) {
+        if (gameId == null || gameId.trim().isEmpty()) return;
+        if (gameId.equals(activeLichessGameId) && isPlayingGame && !lichessMatchFinished) {
+            return;
+        }
+        String token = lichessAuthManager.getAccessToken();
+        if (token == null || token.trim().isEmpty()) return;
+        TokenVault.LichessAccountSummary summary = lichessAuthManager.getCachedSummary();
+        String signedInUser = summary != null ? summary.username : "";
+
+        lichessBoardClient.cancelSearch();
+        lichessChallengeManager.cancelOutgoingStreamOnly();
+        LichessChallengeManager.dismissIncomingInviteNotification(this);
+
+        uiController.setLichessSearching(false);
+        uiController.setLichessSearchStatus(null);
+        uiController.setShowOnlineMultiplayerModal(false);
+        uiController.setChallengeSetupTargetUsername(null);
+        uiController.setWaitingChallengeId(null);
+        uiController.setWaitingChallengeOpponent(null);
+        uiController.setIncomingLichessInvite(null);
+        uiController.setHostedRoomPayload(null);
+        uiController.setOpenChallengeResult(null);
+
+        lichessBoardClient.openGameStream(token, signedInUser, gameId, createLichessMatchListener());
+    }
+
+    private LichessBoardClient.MatchListener createLichessMatchListener() {
+        return new LichessBoardClient.MatchListener() {
+            @Override
+            public void onSearchStatusChanged(String statusMessage) {
+                uiController.setLichessSearching(true);
+                uiController.setLichessSearchStatus(statusMessage);
+            }
+
+            @Override
+            public void onSearchCanceledOrFailed(String reason, boolean rateLimited) {
+                uiController.setLichessSearching(false);
+                uiController.setLichessSearchStatus(reason);
+            }
+
+            @Override
+            public void onGameStarted(
+                    LichessBoardClient.GameMetadata metadata,
+                    LichessBoardClient.GameStateUpdate initialState
+            ) {
+                startLichessLiveGame(metadata, initialState);
+            }
+
+            @Override
+            public void onGameStateUpdated(LichessBoardClient.GameStateUpdate update) {
+                handleLichessGameStateUpdate(update);
+            }
+
+            @Override
+            public void onNonBlockingNotice(String message) {
+                uiController.setLichessNonBlockingNotice(message);
+            }
+
+            @Override
+            public void onGameStreamClosed(String reason) {
+                if (isPlayingGame && game.isOnlineMultiplayerMode() && !lichessMatchFinished) {
+                    uiController.setLichessNonBlockingNotice(reason);
+                }
+            }
+        };
+    }
+
+    private void startLichessMatchmaking(int timeMinutes, int incrementSeconds, boolean rated) {
+        String token = lichessAuthManager.getAccessToken();
+        if (token == null || token.trim().isEmpty()) {
+            uiController.setLichessLinked(false);
+            uiController.setLichessSearching(false);
+            uiController.setLichessSearchStatus("Please login with Lichess first.");
+            return;
+        }
+        ensurePersistentLichessEventStream();
+
+        uiController.setLichessSearching(true);
+        uiController.setLichessSearchStatus(
+                "Searching " + Math.max(10, timeMinutes) + "+" + Math.max(0, incrementSeconds)
+                        + (rated ? " Rated" : " Casual") + " pool on Lichess..."
+        );
+
+        lichessBoardClient.startPoolSeekOnly(
+                token,
+                timeMinutes,
+                incrementSeconds,
+                rated,
+                createLichessMatchListener()
+        );
+    }
+
+    private void startLichessLiveGame(
+            LichessBoardClient.GameMetadata metadata,
+            LichessBoardClient.GameStateUpdate initialState
     ) {
         settingsManager.playClickSound();
         isPlayingGame = true;
         usedUndoInCurrentMatch = false;
         aiRequestId++;
         cancelSequentialStockfishAnalysis();
+        if (chessEngine != null && stockfishReady) {
+            chessEngine.sendCommand("stop");
+        }
+
+        activeLichessGameId = metadata.gameId;
+        activeLichessWhiteName = metadata.whiteName;
+        activeLichessBlackName = metadata.blackName;
+        lichessMatchFinished = false;
 
         game.setGameMode("online_multiplayer");
-        game.setOnlineRoomCode(roomCode);
-        game.setOnlinePlayerWhite(isLocalWhite);
-        game.setOnlineOpponentName(opponentName);
+        game.setOnlineRoomCode(metadata.gameId);
+        game.setOnlinePlayerWhite(metadata.localPlaysWhite);
+        game.setOnlineOpponentName(metadata.opponentName);
         game.resetBoard();
-        if (initialSerializedState != null && !initialSerializedState.isEmpty()) {
-            game.deserializeState(initialSerializedState);
-            game.setGameMode("online_multiplayer");
-            game.setOnlineRoomCode(roomCode);
-            game.setOnlinePlayerWhite(isLocalWhite);
-            game.setOnlineOpponentName(opponentName);
+        if (initialState != null && initialState.newMovesUci != null) {
+            for (String uci : initialState.newMovesUci) {
+                game.makeMove(uci);
+            }
         }
+
+        // Lichess Fair-Play Safeguard: lock hints, Stockfish evaluations, and Undo while active
+        uiController.setLichessFairPlayLocked(!initialState.isTerminal);
+        uiController.setLichessSearching(false);
+        uiController.setLichessSearchStatus(null);
+        uiController.setShowOnlineMultiplayerModal(false);
+        uiController.setLichessOpponentRating(metadata.opponentRating);
+        uiController.setLichessMatchSpeed(metadata.speed);
+        uiController.setLichessMatchRated(metadata.rated);
+        uiController.setLichessWhiteTimeMs(initialState != null ? initialState.whiteTimeMs : 0L);
+        uiController.setLichessBlackTimeMs(initialState != null ? initialState.blackTimeMs : 0L);
+        uiController.setLichessOpponentOfferedDraw(false);
+        uiController.setLichessNonBlockingNotice(null);
 
         chessBoardView.setPostGameReviewArrowsEnabled(false);
         chessBoardView.refreshBoard();
@@ -735,55 +1454,129 @@ public class MainActivity extends AppCompatActivity {
         applyGameplayOrientationForBoardMode();
         hideSystemStatusBarForGameplay();
 
-        ChesseraMultiplayerManager.INSTANCE.observeRoom(roomCode, snapshot -> {
-            mainHandler.post(() -> handleRemoteMultiplayerSnapshot(snapshot));
-            return Unit.INSTANCE;
-        });
+        if (initialState != null && initialState.isTerminal) {
+            finishLichessMatch(initialState.status, initialState.winner);
+        }
     }
 
-    private void handleRemoteMultiplayerSnapshot(MultiplayerRoomSnapshot snapshot) {
-        if (!isPlayingGame || !game.isOnlineMultiplayerMode()) return;
-        String oppName = game.isOnlinePlayerWhite()
-                ? (snapshot.getGuestUsername().isEmpty() ? snapshot.getGuestName() : ("@" + snapshot.getGuestUsername()))
-                : (snapshot.getHostUsername().isEmpty() ? snapshot.getHostName() : ("@" + snapshot.getHostUsername()));
-        if (oppName != null && !oppName.isEmpty() && !oppName.equals("@")) {
-            game.setOnlineOpponentName(oppName);
+    private void handleLichessGameStateUpdate(LichessBoardClient.GameStateUpdate update) {
+        if (!isPlayingGame || !game.isOnlineMultiplayerMode() || update == null) {
+            return;
+        }
+        uiController.setLichessWhiteTimeMs(update.whiteTimeMs);
+        uiController.setLichessBlackTimeMs(update.blackTimeMs);
+
+        boolean opponentOffered = game.isOnlinePlayerWhite() ? update.blackOfferedDraw : update.whiteOfferedDraw;
+        uiController.setLichessOpponentOfferedDraw(opponentOffered);
+        if (opponentOffered && !update.isTerminal) {
+            uiController.setLichessNonBlockingNotice("Opponent offered a draw");
         }
 
-        int localMoves = game.getMoveAnalysisLog().size();
-        int remoteMoves = snapshot.getMoveCount();
-        if (remoteMoves > localMoves) {
-            String remoteUci = snapshot.getLastMoveUci();
-            if (remoteMoves == localMoves + 1 && remoteUci != null && remoteUci.length() >= 4) {
-                chessBoardView.playEngineMove(remoteUci);
-                animate3DBoardEngineMove(remoteUci);
-            } else if (!snapshot.getSerializedGameState().isEmpty()) {
-                boolean wasWhite = game.isOnlinePlayerWhite();
-                String code = game.getOnlineRoomCode();
-                String opponent = game.getOnlineOpponentName();
-                if (game.deserializeState(snapshot.getSerializedGameState())) {
-                    game.setGameMode("online_multiplayer");
-                    game.setOnlineRoomCode(code);
-                    game.setOnlinePlayerWhite(wasWhite);
-                    game.setOnlineOpponentName(opponent);
-                    chessBoardView.refreshBoard();
-                    sync3DBoardFromLiveGameWithMove(remoteUci);
+        if (update.newMovesUci != null && !update.newMovesUci.isEmpty()) {
+            for (String uci : update.newMovesUci) {
+                if (uci != null && uci.length() >= 4) {
+                    chessBoardView.playEngineMove(uci);
+                    animate3DBoardEngineMove(uci);
                 }
             }
             uiController.setTurnStatusText(chessBoardView.buildStatusText());
             uiController.bumpBoardMoveVersion();
             uiController.setHasCompletedGameAnalysis(false);
-            if (uiController.isPostGameReviewMode()) {
-                syncReviewUiWithGame(true);
-            }
-            if (game.isGameOver()) {
-                recordCompletedGameResult();
-                String overStatus = chessBoardView.buildStatusText();
-                mainHandler.postDelayed(() -> uiController.setGameOverMessage(overStatus), 350);
-            }
-        } else {
-            uiController.setTurnStatusText(chessBoardView.buildStatusText());
         }
+
+        if (update.isTerminal && !lichessMatchFinished) {
+            finishLichessMatch(update.status, update.winner);
+        }
+    }
+
+    private void finishLichessMatch(String status, String winner) {
+        if (lichessMatchFinished) return;
+        lichessMatchFinished = true;
+        uiController.setLichessFairPlayLocked(false);
+        uiController.setLichessOpponentOfferedDraw(false);
+        uiController.setLichessNonBlockingNotice(null);
+
+        String pgnResult = LichessBoardClient.mapLichessOutcomeToResult(status, winner);
+        String description = LichessBoardClient.describeLichessStatus(status, winner);
+        if (!game.isGameOver()) {
+            game.setGameOver(true);
+        }
+
+        localProfileManager.recordOutcome(
+                LocalProfileManager.MODE_LICHESS,
+                pgnResult,
+                game.isOnlinePlayerWhite()
+        );
+        localHistoryDb.insertGame(
+                activeLichessWhiteName,
+                activeLichessBlackName,
+                LocalProfileManager.MODE_LICHESS,
+                pgnResult,
+                extractUciMovesFromGame(game),
+                game.toFEN(),
+                System.currentTimeMillis()
+        );
+        boolean isDraw = "1/2-1/2".equals(pgnResult);
+        boolean whiteWon = "1-0".equals(pgnResult);
+        settingsManager.recordGameOutcome(whiteWon, isDraw);
+        settingsManager.recordMatchToHistory(game, description);
+        refreshLocalProfileAndHistoryUi();
+
+        uiController.setTurnStatusText(description);
+        mainHandler.postDelayed(() -> uiController.setGameOverMessage(description), 350);
+    }
+
+    private void loadLocalHistoryGame(long recordId) {
+        LocalHistoryDb.GameRecord rec = localHistoryDb.getGameById(recordId);
+        if (rec == null) return;
+        settingsManager.playClickSound();
+        isPlayingGame = true;
+        aiRequestId++;
+        cancelSequentialStockfishAnalysis();
+        lichessBoardClient.stopAll();
+        activeLichessGameId = null;
+        lichessMatchFinished = false;
+        uiController.setLichessFairPlayLocked(false);
+
+        String replayMode = LocalProfileManager.MODE_FREESTYLE.equals(rec.mode)
+                ? "freestyle"
+                : "pass_and_play";
+        game.setGameMode(replayMode);
+        game.resetBoard();
+        for (String uci : rec.getMoveList()) {
+            game.makeMove(uci);
+        }
+
+        List<chessGame.MoveAnalysisRecord> logs = game.getMoveAnalysisLog();
+        reviewCursorPly = logs.isEmpty() ? -2 : (logs.size() - 1);
+        chessBoardView.setPostGameReviewArrowsEnabled(true);
+        chessBoardView.refreshBoard();
+        sync3DCameraForTurn(true);
+        sync3DBoardFromLiveGame();
+
+        uiController.setPostGameReviewMode(true);
+        uiController.setGameOverMessage(null);
+        uiController.setPendingPromotion(null);
+        uiController.setHasCompletedGameAnalysis(false);
+        uiController.setTurnStatusText(rec.whiteName + " vs " + rec.blackName + " (" + rec.result + ")");
+        syncReviewUiWithGame(false);
+        uiController.setPlayingGame(true);
+        uiController.setRefreshTrigger(uiController.getRefreshTrigger() + 1);
+        applyGameplayOrientationForBoardMode();
+        hideSystemStatusBarForGameplay();
+    }
+
+    private String extractUciMovesFromGame(chessGame targetGame) {
+        List<chessGame.MoveAnalysisRecord> logs = targetGame.getMoveAnalysisLog();
+        if (logs == null || logs.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (chessGame.MoveAnalysisRecord rec : logs) {
+            if (rec != null && rec.playedMoveUci != null && !rec.playedMoveUci.trim().isEmpty()) {
+                if (sb.length() > 0) sb.append(' ');
+                sb.append(rec.playedMoveUci.trim());
+            }
+        }
+        return sb.toString();
     }
 
     private int preferredBaseOrientation() {
@@ -820,7 +1613,13 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         mainHandler.removeCallbacksAndMessages(null);
         fallbackAiExecutor.shutdownNow();
-        ChesseraMultiplayerManager.INSTANCE.stopObservingRoom();
+        if (lichessBoardClient != null) {
+            lichessBoardClient.stopAll();
+        }
+        if (lichessChallengeManager != null) {
+            lichessChallengeManager.stopEventStream();
+            lichessChallengeManager.cancelOutgoingStreamOnly();
+        }
         if (chessEngine != null) {
             chessEngine.destroy();
             chessEngine = null;
@@ -836,6 +1635,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+        isActivityInForeground = false;
         super.onPause();
         if (isPlayingGame && settingsManager.isAutoSaveEnabled() && !game.isGameOver()) {
             settingsManager.saveGame(game);
@@ -844,7 +1644,12 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onResume() {
+        isActivityInForeground = true;
         super.onResume();
+        LichessChallengeManager.dismissIncomingInviteNotification(this);
+        if (uiController != null && !LichessAuthManager.isLichessRedirectIntent(getIntent())) {
+            uiController.setLichessAuthBusy(false);
+        }
         if (isPlayingGame) {
             hideSystemStatusBarForGameplay();
         }
@@ -933,7 +1738,14 @@ public class MainActivity extends AppCompatActivity {
     private void showHomeScreen() {
         isPlayingGame = false;
         aiRequestId++;
-        ChesseraMultiplayerManager.INSTANCE.stopObservingRoom();
+        if (lichessBoardClient != null) {
+            lichessBoardClient.stopGameStreamOnly();
+        }
+        activeLichessGameId = null;
+        lichessMatchFinished = false;
+        uiController.setLichessFairPlayLocked(false);
+        uiController.setLichessNonBlockingNotice(null);
+        uiController.setLichessOpponentOfferedDraw(false);
         cancelSequentialStockfishAnalysis();
         settingsManager.consumeTemporaryLevelUnlock();
         chessBoardView.setPostGameReviewArrowsEnabled(false);
@@ -1046,9 +1858,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void handleUndoMove() {
-        if (game.isOnlineMultiplayerMode()) {
+        if (game.isOnlineMultiplayerMode() || uiController.isLichessFairPlayLocked()) {
             settingsManager.playClickSound();
-            uiController.setTurnStatusText("Undo disabled in live Online Multiplayer");
+            uiController.setTurnStatusText("Undo disabled during Lichess game");
             mainHandler.postDelayed(() -> uiController.setTurnStatusText(chessBoardView.buildStatusText()), 1400);
             return;
         }
@@ -1371,6 +2183,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void startSequentialStockfishGameAnalysis() {
+        if (uiController.isLichessFairPlayLocked()) {
+            uiController.setLichessNonBlockingNotice("Fair Play: Analysis unlocks after the Lichess game ends.");
+            return;
+        }
         settingsManager.playClickSound();
         List<chessGame.MoveAnalysisRecord> logs = game.getMoveAnalysisLog();
         if (logs.isEmpty()) {
@@ -1580,6 +2396,9 @@ public class MainActivity extends AppCompatActivity {
     // =========================================================================
 
     private void triggerAiMove(String fen) {
+        if (uiController.isLichessFairPlayLocked() || game.isOnlineMultiplayerMode()) {
+            return;
+        }
         final int currentReq = ++aiRequestId;
         aiMoveRequestedAtMs = android.os.SystemClock.uptimeMillis();
         EngineDownloader.EngineSpec activeSpec = EngineDownloader.findEngineById(settingsManager.getSelectedEngineId());

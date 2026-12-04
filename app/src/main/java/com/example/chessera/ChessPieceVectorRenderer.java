@@ -47,8 +47,8 @@ public final class ChessPieceVectorRenderer {
     public static String getPieceStyleName(int style) {
         switch (style) {
             case PIECE_STYLE_NEO: return "Neo";
-            case PIECE_STYLE_CBURNETT: return "CBurnett";
-            case PIECE_STYLE_MERIDA: return "Merida";
+            case PIECE_STYLE_CBURNETT: return "Staunton";
+            case PIECE_STYLE_MERIDA: return "Classic";
             case PIECE_STYLE_WOOD: return "3D Wood";
             case PIECE_STYLE_ROYAL_GOLD: return "Royal Gold";
             case PIECE_STYLE_ALPHA: return "Alpha";
@@ -61,16 +61,16 @@ public final class ChessPieceVectorRenderer {
 
     public static String getPieceStyleSubtitle(int style) {
         switch (style) {
-            case PIECE_STYLE_NEO: return "Chess.com";
-            case PIECE_STYLE_CBURNETT: return "Lichess";
-            case PIECE_STYLE_MERIDA: return "Classic";
+            case PIECE_STYLE_NEO: return "Modern";
+            case PIECE_STYLE_CBURNETT: return "Tournament";
+            case PIECE_STYLE_MERIDA: return "Traditional";
             case PIECE_STYLE_WOOD: return "Carved";
-            case PIECE_STYLE_ROYAL_GOLD: return "Chess Prince";
+            case PIECE_STYLE_ROYAL_GOLD: return "Gilded";
             case PIECE_STYLE_ALPHA: return "Bold Flat";
-            case PIECE_STYLE_GLASS: return "Liquid Glass";
+            case PIECE_STYLE_GLASS: return "Glass";
             case PIECE_STYLE_MINIMAL: return "Geometric";
             case PIECE_STYLE_DISC: return "Medallion";
-            default: return "Chess.com";
+            default: return "Modern";
         }
     }
 
@@ -80,7 +80,7 @@ public final class ChessPieceVectorRenderer {
             case BOARD_ROSEWOOD: return "Rosewood";
             case BOARD_EBONY: return "Ebony";
             case BOARD_TOURNAMENT_GREEN: return "Green";
-            case BOARD_LICHESS_BROWN: return "Lichess";
+            case BOARD_LICHESS_BROWN: return "Cedar";
             case BOARD_OCEAN_BLUE: return "Ocean";
             case BOARD_EMERALD_MARBLE: return "Marble";
             case BOARD_MIDNIGHT_SLATE: return "Slate";

@@ -76,8 +76,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -278,6 +282,69 @@ class ComposeUiController(
     }
     var whiteAccuracyPercent by mutableIntStateOf(100)
     var blackAccuracyPercent by mutableIntStateOf(100)
+
+    // Local Profile, Local SQLite Match History & Lichess OAuth/Multiplayer State
+    var localProfileSnapshot by mutableStateOf<LocalProfileManager.ProfileSnapshot?>(null)
+    var localHistoryGames by mutableStateOf<List<LocalHistoryDb.GameRecord>>(emptyList())
+    var isLichessLinked by mutableStateOf(false)
+    var isMissingLichessChallengeScope by mutableStateOf(false)
+    var lichessAccountSummary by mutableStateOf<TokenVault.LichessAccountSummary?>(null)
+    var isLichessAuthBusy by mutableStateOf(false)
+    var lichessAuthStatusMessage by mutableStateOf<String?>(null)
+    var isLichessSearching by mutableStateOf(false)
+    var lichessSearchStatus by mutableStateOf<String?>(null)
+    var isLichessFairPlayLocked by mutableStateOf(false)
+    var lichessOpponentRating by mutableIntStateOf(0)
+    var lichessMatchSpeed by mutableStateOf("rapid")
+    var lichessMatchRated by mutableStateOf(true)
+    var lichessWhiteTimeMs by mutableLongStateOf(0L)
+    var lichessBlackTimeMs by mutableLongStateOf(0L)
+    var lichessOpponentOfferedDraw by mutableStateOf(false)
+    var lichessNonBlockingNotice by mutableStateOf<String?>(null)
+    var showOnlineMultiplayerModal by mutableStateOf(false)
+    var multiplayerInitialTab by mutableIntStateOf(0)
+    var showAccountAuthModal by mutableStateOf(false)
+
+    // Friends, Direct Invites & Room Code Multiplayer State
+    var lichessFriendsList by mutableStateOf<List<LichessFriendManager.FriendEntry>>(emptyList())
+    var isLoadingLichessFriends by mutableStateOf(false)
+    var lichessFriendsStatusMessage by mutableStateOf<String?>(null)
+    var challengeSetupTargetUsername by mutableStateOf<String?>(null)
+    var waitingChallengeId by mutableStateOf<String?>(null)
+    var waitingChallengeOpponent by mutableStateOf<String?>(null)
+    var incomingLichessInvite by mutableStateOf<LichessChallengeManager.IncomingChallenge?>(null)
+    var hostedRoomPayload by mutableStateOf<LichessRoomManager.RoomPayload?>(null)
+    var hostedRoomAutoAccept by mutableStateOf(true)
+    var pendingJoinRoomCodeInput by mutableStateOf("")
+    var openChallengeResult by mutableStateOf<LichessRoomManager.OpenChallengeResult?>(null)
+    var roomStatusMessage by mutableStateOf<String?>(null)
+
+    var onSaveLocalProfile: (String, Int, String) -> Unit = { _, _, _ -> }
+    var onLaunchLichessLogin: () -> Unit = {}
+    var onRefreshLichessProfile: () -> Unit = {}
+    var onDisconnectLichess: () -> Unit = {}
+    var onStartLichessSearch: (Int, Int, Boolean) -> Unit = { _, _, _ -> }
+    var onCancelLichessSearch: () -> Unit = {}
+    var onRefreshLichessFriends: () -> Unit = {}
+    var onFollowLichessFriend: (String) -> Unit = {}
+    var onUnfollowLichessFriend: (String) -> Unit = {}
+    var onSendDirectLichessChallenge: (String, Int, Int, String, Boolean) -> Unit = { _, _, _, _, _ -> }
+    var onCancelWaitingLichessChallenge: () -> Unit = {}
+    var onAcceptIncomingLichessInvite: () -> Unit = {}
+    var onDeclineIncomingLichessInvite: () -> Unit = {}
+    var onCreateHostedRoom: (Int, Int, String, Boolean, Boolean) -> Unit = { _, _, _, _, _ -> }
+    var onHostedRoomAutoAcceptChanged: (Boolean) -> Unit = {}
+    var onCloseHostedRoom: () -> Unit = {}
+    var onJoinRoomCode: (String) -> Unit = {}
+    var onCreateOpenWebLink: (Int, Int) -> Unit = { _, _ -> }
+    var onClearOpenWebLink: () -> Unit = {}
+    var onOpenExternalWebUrl: (String) -> Unit = {}
+    var onLichessResign: () -> Unit = {}
+    var onLichessAbort: () -> Unit = {}
+    var onLichessDraw: () -> Unit = {}
+    var onLoadLocalHistoryGame: (Long) -> Unit = {}
+    var onDeleteLocalHistoryGame: (Long) -> Unit = {}
+    var onClearLocalHistory: () -> Unit = {}
 }
 
 data class ExtractedPaletteColors(
@@ -388,10 +455,6 @@ fun ChesseraLiquidGlassApp(
     var activeSettingsCard by remember { mutableStateOf<String?>(null) }
     var showPreferredSetupInProfile by remember { mutableStateOf(false) }
     var showManageProfileInProfile by remember { mutableStateOf(false) }
-    var showFriendsInProfile by remember { mutableStateOf(false) }
-    var showOnlineMultiplayerModal by remember { mutableStateOf(false) }
-    var waitingRoomCodeForModal by remember { mutableStateOf<String?>(null) }
-    var incomingGameInvite by remember { mutableStateOf<ChesseraGameInvite?>(null) }
     var showAiPickerModal by remember { mutableStateOf(false) }
     var isAiEngineDropdownExpanded by remember { mutableStateOf(false) }
     var showFreestyleSwitcherModal by remember { mutableStateOf(false) }
@@ -405,7 +468,6 @@ fun ChesseraLiquidGlassApp(
     var pendingDeleteBoard3D by remember { mutableStateOf(false) }
     var activeAnalysisRecords by remember { mutableStateOf<List<chessGame.MoveAnalysisRecord>?>(null) }
     val authContext = LocalContext.current
-    var showAccountAuthModal by remember { mutableStateOf(false) }
     var showProfileBannerModal by remember { mutableStateOf(false) }
     var showAppLogoModal by remember { mutableStateOf(false) }
     var pendingAppUpdateRelease by remember { mutableStateOf<ChesseraReleaseUpdate?>(null) }
@@ -414,28 +476,18 @@ fun ChesseraLiquidGlassApp(
         hasPlayedColdStartIntro = true
         mutableStateOf(playNow)
     }
-    var currentAuthUser by remember { mutableStateOf(ChesseraAuthManager.currentAuthUserSnapshot(authContext)) }
-    var isAuthActionBusy by remember { mutableStateOf(false) }
-    var isLoginGateOpen by remember { mutableStateOf(currentAuthUser == null) }
-    var isLoginGateDissolving by remember { mutableStateOf(false) }
-    LaunchedEffect(currentAuthUser == null) {
-        if (currentAuthUser == null) {
-            isLoginGateOpen = true
-            isLoginGateDissolving = false
-        }
-    }
-    val isMandatoryLoginGateActive = (isLoginGateOpen || currentAuthUser == null) && !controller.isPlayingGame
-    val showHomeUnderLoginGate = !isMandatoryLoginGateActive || isLoginGateDissolving
-    val isCompulsoryUsernameSetupActive =
-        !isMandatoryLoginGateActive &&
-            (currentAuthUser != null && !currentAuthUser!!.isAnonymous && currentAuthUser!!.needsInitialUsername) &&
-            !controller.isPlayingGame
+    val localProfileSnapshot = controller.localProfileSnapshot
+        ?: remember(trigger) { LocalProfileManager(authContext).snapshot }
+    val lichessAccountSummary = controller.lichessAccountSummary
+    val isLichessLinked = controller.isLichessLinked
 
     var lowProcessorAmoledMode by remember(trigger) { mutableStateOf(settingsManager.isLowProcessorAmoledMode) }
     var nothingLightMode by remember(trigger) { mutableStateOf(settingsManager.isNothingLightMode) }
     var reduceAnimations by remember(trigger) { mutableStateOf(settingsManager.isReduceAnimations) }
     var reduceGlassEffect by remember(trigger) { mutableStateOf(settingsManager.isReduceGlassEffect) }
     var pauseAmbientLighting by remember(trigger) { mutableStateOf(settingsManager.isPauseAmbientLighting) }
+    var useBitChordTabTray by remember(trigger) { mutableStateOf(settingsManager.isUseBitChordTabTray) }
+    var minimalSwipeableTray by remember(trigger) { mutableStateOf(settingsManager.isMinimalSwipeableTray) }
     var appearanceMode by remember(trigger) { mutableIntStateOf(settingsManager.uiAppearanceMode) }
     var fontStyle by remember(trigger) { mutableIntStateOf(settingsManager.appleFontStyle) }
     var woodStyle by remember(trigger) { mutableIntStateOf(settingsManager.woodStyle) }
@@ -502,55 +554,11 @@ fun ChesseraLiquidGlassApp(
         if (selectedTrayTab != 2) {
             showPreferredSetupInProfile = false
             showManageProfileInProfile = false
-            showFriendsInProfile = false
         }
     }
 
     LaunchedEffect(lowProcessorAmoledMode, nothingLightMode, controller.isPlayingGame) {
         controller.onSystemBarThemeChanged(lowProcessorAmoledMode && nothingLightMode)
-    }
-
-    LaunchedEffect(Unit) {
-        ChesseraAuthManager.observeAuthState(authContext).collect { observed ->
-            currentAuthUser = observed
-            if (observed != null) {
-                val enriched = ChesseraAuthManager.fetchAndSyncUserProfile(authContext, observed)
-                currentAuthUser = enriched
-                if (!enriched.isAnonymous) {
-                    val preferredName = enriched.displayName.takeIf { it.isNotBlank() }
-                        ?: enriched.username.orEmpty()
-                    if (preferredName.isNotBlank() && settingsManager.playerName != preferredName) {
-                        settingsManager.playerName = preferredName
-                        controller.refreshTrigger++
-                    }
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(profileBannerBg, profileBannerPiece, profileBannerPieceWhite, profileBannerPieceStyle) {
-        ChesseraMultiplayerManager.syncLocalBannerFromSettings(settingsManager)
-        val user = currentAuthUser
-        if (user != null && !user.isAnonymous && !user.username.isNullOrBlank()) {
-            ChesseraMultiplayerManager.updatePresence(user, true)
-        }
-    }
-
-    LaunchedEffect(currentAuthUser?.uid, currentAuthUser?.username, currentAuthUser?.isAnonymous) {
-        val user = currentAuthUser
-        if (user != null && !user.isAnonymous && !user.username.isNullOrBlank()) {
-            ChesseraMultiplayerManager.updatePresence(user, true)
-            ChesseraMultiplayerManager.observeIncomingGameInvites(authContext, user) { invite ->
-                incomingGameInvite = invite
-            }
-            while (true) {
-                delay(45_000L)
-                ChesseraMultiplayerManager.updatePresence(user, true)
-            }
-        } else {
-            ChesseraMultiplayerManager.stopObservingInvites()
-            incomingGameInvite = null
-        }
     }
 
     val fontFamily = remember(fontStyle, lowProcessorAmoledMode) {
@@ -606,8 +614,7 @@ fun ChesseraLiquidGlassApp(
         tab = selectedTrayTab,
         settingsCard = if (selectedTrayTab == 3) activeSettingsCard else null,
         profilePreferred = (selectedTrayTab == 2 && showPreferredSetupInProfile),
-        profileManage = (selectedTrayTab == 2 && showManageProfileInProfile),
-        profileFriends = (selectedTrayTab == 2 && showFriendsInProfile)
+        profileManage = (selectedTrayTab == 2 && showManageProfileInProfile)
     )
     val isInsideSubPageNow = homeNavState.isSubPage
 
@@ -616,7 +623,6 @@ fun ChesseraLiquidGlassApp(
         activeSettingsCard = if (target.tab == 3) target.settingsCard else null
         showPreferredSetupInProfile = (target.tab == 2 && target.profilePreferred)
         showManageProfileInProfile = (target.tab == 2 && target.profileManage)
-        showFriendsInProfile = (target.tab == 2 && target.profileFriends)
     }
 
     // Instant zero-animation tab switch used when tapping tabs directly on the tray (eliminates dual-page lag)
@@ -659,8 +665,7 @@ fun ChesseraLiquidGlassApp(
             tab = selectedTrayTab,
             settingsCard = if (selectedTrayTab == 3) activeSettingsCard else null,
             profilePreferred = (selectedTrayTab == 2 && showPreferredSetupInProfile),
-            profileManage = (selectedTrayTab == 2 && showManageProfileInProfile),
-            profileFriends = (selectedTrayTab == 2 && showFriendsInProfile)
+            profileManage = (selectedTrayTab == 2 && showManageProfileInProfile)
         )
         if (target != cur) {
             if (reduceAnimations) {
@@ -712,11 +717,9 @@ fun ChesseraLiquidGlassApp(
     }
 
     val isSwipeNavAllowed = !controller.isPlayingGame &&
-        !isMandatoryLoginGateActive &&
-        !isCompulsoryUsernameSetupActive &&
-        !showOnlineMultiplayerModal &&
+        !controller.showOnlineMultiplayerModal &&
         !showAiPickerModal &&
-        !showAccountAuthModal &&
+        !controller.showAccountAuthModal &&
         !showProfileBannerModal &&
         !showAppLogoModal &&
         pendingAppUpdateRelease == null &&
@@ -928,77 +931,30 @@ fun ChesseraLiquidGlassApp(
                 showExitAppConfirmModal = false
                 true
             }
-            isMandatoryLoginGateActive || isCompulsoryUsernameSetupActive -> {
+            controller.waitingChallengeOpponent != null -> {
                 settingsManager.playClickSound()
-                showExitAppConfirmModal = true
+                controller.onCancelWaitingLichessChallenge()
                 true
             }
-            pendingDeleteBoard3D -> {
+            controller.challengeSetupTargetUsername != null -> {
                 settingsManager.playClickSound()
-                pendingDeleteBoard3D = false
+                controller.challengeSetupTargetUsername = null
                 true
             }
-            pendingDeleteEngineSpec != null -> {
-                settingsManager.playClickSound()
-                pendingDeleteEngineSpec = null
-                true
-            }
-            controller.showBoard3DDownloadSheet -> {
-                settingsManager.playClickSound()
-                controller.showBoard3DDownloadSheet = false
-                true
-            }
-            activeAnalysisRecords != null -> {
-                settingsManager.playClickSound()
-                activeAnalysisRecords = null
-                true
-            }
-            showLeaveMidGameModal && controller.isPlayingGame -> {
-                settingsManager.playClickSound()
-                showLeaveMidGameModal = false
-                true
-            }
-            showNewGameConfirmModal && controller.isPlayingGame -> {
-                settingsManager.playClickSound()
-                showNewGameConfirmModal = false
-                true
-            }
-            showFirstUndoWarningModal && controller.isPlayingGame -> {
-                settingsManager.playClickSound()
-                showFirstUndoWarningModal = false
-                true
-            }
-            showFreestyleSwitcherModal && controller.isPlayingGame -> {
-                settingsManager.playClickSound()
-                showFreestyleSwitcherModal = false
-                true
-            }
-            showPvpSettingsModal && controller.isPlayingGame -> {
-                settingsManager.playClickSound()
-                showPvpSettingsModal = false
-                true
-            }
-            showOpponentProfilePopup && controller.isPlayingGame -> {
-                settingsManager.playClickSound()
-                showOpponentProfilePopup = false
-                true
-            }
-            controller.pendingPromotion != null -> true
             controller.gameOverMessage != null -> {
                 settingsManager.playClickSound()
                 controller.gameOverMessage = null
                 true
             }
-            showOnlineMultiplayerModal && !controller.isPlayingGame -> {
+            controller.showOnlineMultiplayerModal && !controller.isPlayingGame -> {
                 settingsManager.playClickSound()
-                ChesseraMultiplayerManager.stopObservingRoom()
-                showOnlineMultiplayerModal = false
-                waitingRoomCodeForModal = null
+                controller.onCancelLichessSearch()
+                controller.showOnlineMultiplayerModal = false
                 true
             }
-            showAccountAuthModal && !controller.isPlayingGame -> {
+            controller.showAccountAuthModal && !controller.isPlayingGame -> {
                 settingsManager.playClickSound()
-                showAccountAuthModal = false
+                controller.showAccountAuthModal = false
                 true
             }
             showProfileBannerModal && !controller.isPlayingGame -> {
@@ -1046,9 +1002,9 @@ fun ChesseraLiquidGlassApp(
                 animateToNavState(HomeNavState(3, null, false))
                 true
             }
-            selectedTrayTab == 2 && (showPreferredSetupInProfile || showManageProfileInProfile || showFriendsInProfile) -> {
+            selectedTrayTab == 2 && (showPreferredSetupInProfile || showManageProfileInProfile) -> {
                 settingsManager.playClickSound()
-                animateToNavState(HomeNavState(2, null, false, false, false))
+                animateToNavState(HomeNavState(2, null, false, false))
                 true
             }
             selectedTrayTab != 0 -> {
@@ -1186,7 +1142,7 @@ fun ChesseraLiquidGlassApp(
                             start = horizontalSidePad,
                             end = horizontalSidePad,
                             top = 14.dp,
-                            bottom = if (nav.isSubPage) navBarBottomPadding + 20.dp else 14.dp
+                            bottom = if (nav.isSubPage) navBarBottomPadding + 20.dp else if (minimalSwipeableTray) navBarBottomPadding + 104.dp else 14.dp
                         )
                     } else {
                         Modifier.padding(
@@ -1215,8 +1171,8 @@ fun ChesseraLiquidGlassApp(
                     },
                     onOpenOnlineMultiplayer = {
                         settingsManager.playClickSound()
-                        waitingRoomCodeForModal = null
-                        showOnlineMultiplayerModal = true
+                        controller.multiplayerInitialTab = 0
+                        controller.showOnlineMultiplayerModal = true
                     },
                     onStartQuickVsBot = { controller.onStartMode("standard") },
                     onStartPassAndPlay = { controller.onStartMode("pass_and_play") },
@@ -1230,6 +1186,9 @@ fun ChesseraLiquidGlassApp(
                     accentColor = accentColor,
                     fontFamily = fontFamily,
                     trigger = trigger,
+                    localHistoryGames = controller.localHistoryGames,
+                    onLoadLocalHistoryGame = { id -> controller.onLoadLocalHistoryGame(id) },
+                    onDeleteLocalHistoryGame = { id -> controller.onDeleteLocalHistoryGame(id) },
                     onLoadHistoryState = { serialized ->
                         controller.onLoadHistoryMatch(serialized)
                     },
@@ -1239,6 +1198,7 @@ fun ChesseraLiquidGlassApp(
                     onClearHistory = {
                         settingsManager.playClickSound()
                         settingsManager.clearMatchHistory()
+                        controller.onClearLocalHistory()
                         controller.refreshTrigger++
                     }
                 )
@@ -1265,55 +1225,32 @@ fun ChesseraLiquidGlassApp(
                     selectedEngineId = selectedEngineId,
                     showPreferredSetup = nav.profilePreferred,
                     showManageProfile = nav.profileManage,
-                    showFriends = nav.profileFriends,
-                    authUser = currentAuthUser,
-                    game = game,
-                    isAuthBusy = isAuthActionBusy,
+                    localProfile = localProfileSnapshot,
+                    isLichessLinked = isLichessLinked,
+                    isMissingChallengeScope = controller.isMissingLichessChallengeScope,
+                    lichessAccount = lichessAccountSummary,
+                    lichessStatusMessage = controller.lichessAuthStatusMessage,
+                    isAuthBusy = controller.isLichessAuthBusy,
                     onOpenManageProfile = {
                         settingsManager.playClickSound()
-                        animateToNavState(HomeNavState(2, null, profilePreferred = false, profileManage = true, profileFriends = false))
+                        animateToNavState(HomeNavState(2, null, profilePreferred = false, profileManage = true))
                     },
                     onShowManageProfileChanged = { show ->
-                        animateToNavState(HomeNavState(2, null, profilePreferred = false, profileManage = show, profileFriends = false))
+                        animateToNavState(HomeNavState(2, null, profilePreferred = false, profileManage = show))
                     },
-                    onOpenFriends = {
+                    onOpenPlayLichess = {
                         settingsManager.playClickSound()
-                        animateToNavState(HomeNavState(2, null, profilePreferred = false, profileManage = false, profileFriends = true))
+                        controller.multiplayerInitialTab = 1
+                        controller.showOnlineMultiplayerModal = true
                     },
-                    onShowFriendsChanged = { show ->
-                        animateToNavState(HomeNavState(2, null, profilePreferred = false, profileManage = false, profileFriends = show))
+                    onSaveLocalProfile = { name, colorArgb, boardMode ->
+                        controller.onSaveLocalProfile(name, colorArgb, boardMode)
                     },
-                    onOpenRoomLobbyWithCode = { roomCode ->
-                        waitingRoomCodeForModal = roomCode
-                        showOnlineMultiplayerModal = true
-                    },
-                    onProfileUpdated = { updatedUser, _ ->
-                        currentAuthUser = updatedUser
-                        if (updatedUser.displayName.isNotBlank()) {
-                            settingsManager.playerName = updatedUser.displayName
-                        }
-                        controller.refreshTrigger++
-                    },
-                    onOpenSignIn = {
-                        settingsManager.playClickSound()
-                        showAccountAuthModal = true
-                    },
-                    onSignOut = {
-                        if (!isAuthActionBusy) {
-                            settingsManager.playClickSound()
-                            isAuthActionBusy = true
-                            overscrollScope.launch {
-                                ChesseraMultiplayerManager.updatePresence(currentAuthUser, false)
-                                ChesseraMultiplayerManager.stopObservingInvites()
-                                ChesseraAuthManager.signOut(transitionCtx)
-                                currentAuthUser = null
-                                isAuthActionBusy = false
-                                controller.refreshTrigger++
-                            }
-                        }
-                    },
+                    onLoginWithLichess = { controller.onLaunchLichessLogin() },
+                    onRefreshLichessAccount = { controller.onRefreshLichessProfile() },
+                    onDisconnectLichess = { controller.onDisconnectLichess() },
                     onShowPreferredSetupChanged = { show ->
-                        animateToNavState(HomeNavState(2, null, profilePreferred = show, profileManage = false, profileFriends = false))
+                        animateToNavState(HomeNavState(2, null, profilePreferred = show, profileManage = false))
                     },
                     onOpenEnginePicker = {
                         settingsManager.playClickSound()
@@ -1350,20 +1287,28 @@ fun ChesseraLiquidGlassApp(
                     onActiveSettingsCardChanged = { cardId ->
                         animateToNavState(HomeNavState(3, cardId, false))
                     },
-                    authUser = currentAuthUser,
+                    localProfile = localProfileSnapshot,
+                    isLichessLinked = isLichessLinked,
+                    lichessAccount = lichessAccountSummary,
                     onOpenAccountAuth = {
                         settingsManager.playClickSound()
-                        if (currentAuthUser != null && !currentAuthUser!!.isAnonymous) {
-                            animateToNavState(HomeNavState(2, null, profilePreferred = false, profileManage = true))
-                        } else {
-                            showAccountAuthModal = true
-                        }
+                        controller.showAccountAuthModal = true
                     },
                     lowProcessorAmoledMode = isLowProcessor,
                     nothingLightMode = nothingLightMode,
                     reduceAnimations = reduceAnimations,
                     reduceGlassEffect = reduceGlassEffect,
                     pauseAmbientLighting = pauseAmbientLighting,
+                    useBitChordTabTray = useBitChordTabTray,
+                    onUseBitChordTabTrayChanged = { enabled ->
+                        useBitChordTabTray = enabled
+                        settingsManager.isUseBitChordTabTray = enabled
+                    },
+                    minimalSwipeableTray = minimalSwipeableTray,
+                    onMinimalSwipeableTrayChanged = { enabled ->
+                        minimalSwipeableTray = enabled
+                        settingsManager.isMinimalSwipeableTray = enabled
+                    },
                     appearanceMode = appearanceMode,
                     fontStyle = fontStyle,
                     woodStyle = woodStyle,
@@ -1761,6 +1706,7 @@ fun ChesseraLiquidGlassApp(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             val captureBackdrop = !lowProcessorAmoledMode && !reduceGlassEffect && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val captureChromeBackdrop = (!lowProcessorAmoledMode || minimalSwipeableTray) && !reduceGlassEffect && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             // =================================================================
             // CAPTURE GROUP FOR FLOATING TOP HEADING, BOTTOM TRAY & MODALS
             // Captures BOTH Layer 1 (3D Wooden Table) AND Layer 2 (Scrollable Cards)
@@ -1768,7 +1714,7 @@ fun ChesseraLiquidGlassApp(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (captureBackdrop) Modifier.layerBackdrop(chromeBackdrop) else Modifier)
+                    .then(if (captureChromeBackdrop) Modifier.layerBackdrop(chromeBackdrop) else Modifier)
             ) {
                 // =================================================================
                 // LAYER 1: CAPTURED BACKDROP LAYER (3D Wooden Table OR Nothing Minimal Dark/Light)
@@ -1867,11 +1813,10 @@ fun ChesseraLiquidGlassApp(
             }
 
             // =================================================================
-            // LAYER 2: EDGE-TO-EDGE SCROLLABLE CONTENT OR GAMEPLAY HUD
-            // (Pre-mounts underneath while ChesseraFirstLaunchLoginScreen dissolves into particles!)
+            // LAYER 2: EDGE-TO-EDGE SCROLLABLE CONTENT OR GAMEPLAY HUD (Zero-account offline-first)
             // =================================================================
             if (!controller.isPlayingGame) {
-                if (showHomeUnderLoginGate) {
+                run {
                     if (lowProcessorAmoledMode) {
                         // Nothing Minimal Mode: Strict non-overlapping layout (Top Header -> Dual-Layer Swipe Body -> Matte Footer Dock)
                         Column(modifier = Modifier.fillMaxSize()) {
@@ -1899,13 +1844,13 @@ fun ChesseraLiquidGlassApp(
                                     .fillMaxWidth()
                             )
 
-                            // Opaque Nothing Footer Backing (hidden when inside inner sub-pages for clean focus)
-                            val showMinimalFooter = when (navTransitionMode) {
+                            // Opaque Static Minimal Footer Backing (only when Swipeable Glass Tray is turned OFF in Minimal Appearance)
+                            val showStaticMinimalFooter = !minimalSwipeableTray && when (navTransitionMode) {
                                 NavTransitionMode.SUBPAGE_POP -> true
                                 NavTransitionMode.SUBPAGE_PUSH -> false
                                 else -> !isInsideSubPageNow
                             }
-                            if (showMinimalFooter) {
+                            if (showStaticMinimalFooter) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1957,8 +1902,11 @@ fun ChesseraLiquidGlassApp(
                     bannerPieceWhite = profileBannerPieceWhite,
                     bannerPieceStyle = profileBannerPieceStyle
                 )
-                val localPlayerShortName = (currentAuthUser?.displayName?.takeIf { it.isNotBlank() }
-                    ?: settingsManager.playerName).trim().take(10).ifBlank { "You" }
+                val localPlayerShortName = (if (game.isOnlineMultiplayerMode && isLichessLinked && !lichessAccountSummary?.username.isNullOrBlank()) {
+                    lichessAccountSummary?.username
+                } else {
+                    localProfileSnapshot.displayName.takeIf { it.isNotBlank() } ?: settingsManager.playerName
+                }).orEmpty().trim().take(12).ifBlank { "Player" }
                 val activeBotShortName = remember(selectedEngineId) {
                     EngineDownloader.findEngineById(selectedEngineId)
                         .displayName
@@ -2006,20 +1954,24 @@ fun ChesseraLiquidGlassApp(
                         showOpponentProfilePopup = true
                     },
                     onUndoClick = {
-                        val isVsBotMatch = !game.isFreestyleMode && !game.isPassAndPlayMode
-                        val maxUnlocked = settingsManager.getMaxUnlockedLevel(selectedEngineId)
-                        val wouldForfeitUnlock = isVsBotMatch &&
-                            !game.isGameOver &&
-                            !controller.isPostGameReviewMode &&
-                            game.moveAnalysisLog.isNotEmpty() &&
-                            !controller.hasUsedUndoInCurrentMatch &&
-                            maxUnlocked < SoundAndSettingsManager.DIFFICULTY_COUNT &&
-                            aiDifficulty >= maxUnlocked
-                        if (wouldForfeitUnlock) {
-                            settingsManager.playClickSound()
-                            showFirstUndoWarningModal = true
-                        } else {
+                        if (controller.isLichessFairPlayLocked) {
                             controller.onUndoMove()
+                        } else {
+                            val isVsBotMatch = !game.isFreestyleMode && !game.isPassAndPlayMode && !game.isOnlineMultiplayerMode
+                            val maxUnlocked = settingsManager.getMaxUnlockedLevel(selectedEngineId)
+                            val wouldForfeitUnlock = isVsBotMatch &&
+                                !game.isGameOver &&
+                                !controller.isPostGameReviewMode &&
+                                game.moveAnalysisLog.isNotEmpty() &&
+                                !controller.hasUsedUndoInCurrentMatch &&
+                                maxUnlocked < SoundAndSettingsManager.DIFFICULTY_COUNT &&
+                                aiDifficulty >= maxUnlocked
+                            if (wouldForfeitUnlock) {
+                                settingsManager.playClickSound()
+                                showFirstUndoWarningModal = true
+                            } else {
+                                controller.onUndoMove()
+                            }
                         }
                     },
                     onSaveClick = { controller.onSaveMatch() },
@@ -2037,169 +1989,223 @@ fun ChesseraLiquidGlassApp(
 
             // =================================================================
             // FLOATING GLASS CHROME (SAMPLES `chromeBackdrop` SO CARDS REFRACT THROUGH!)
+            // Also renders the Floating Swipeable Glass Bottom Tray in Minimal Mode when enabled!
             // =================================================================
-            if (!controller.isPlayingGame && !lowProcessorAmoledMode && showHomeUnderLoginGate) {
-                // Subtle Bottom Fade Scrim behind Floating Pill & Android 3-Button Navigation Bar
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(navBarBottomPadding + 88.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = 0.24f),
-                                    Color.Black.copy(alpha = 0.62f)
+            if (!controller.isPlayingGame && (!lowProcessorAmoledMode || minimalSwipeableTray)) {
+                if (!lowProcessorAmoledMode) {
+                    // Subtle Bottom Fade Scrim behind Floating Pill & Android 3-Button Navigation Bar
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(navBarBottomPadding + 88.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = 0.24f),
+                                        Color.Black.copy(alpha = 0.62f)
+                                    )
                                 )
                             )
-                        )
-                )
+                    )
 
-                // FLOATING TOP iOS 26 LIQUID GLASS APP BAR (Centered title + Apple pull-down stretch animation!)
-                FloatingTopLiquidGlassBar(
-                    backdrop = chromeBackdrop,
-                    selectedTab = displaySelectedTab,
-                    lowProcessorAmoled = false,
-                    accentColor = accentColor,
-                    fontFamily = fontFamily,
-                    topInset = statusBarTopPadding,
-                    pullDownOverscrollPxProvider = { topPlatePullPx.value },
-                    logoBgId = effectiveLogoBg,
-                    logoPieceId = effectiveLogoPiece,
-                    logoPieceWhite = effectiveLogoPieceWhite,
-                    logoPieceStyle = effectiveLogoPieceStyle,
-                    onLogoClick = {
-                        settingsManager.playClickSound()
-                        showAppLogoModal = true
-                    },
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
+                    // FLOATING TOP LIQUID GLASS APP BAR (Centered title + pull-down stretch animation)
+                    FloatingTopLiquidGlassBar(
+                        backdrop = chromeBackdrop,
+                        selectedTab = displaySelectedTab,
+                        lowProcessorAmoled = false,
+                        accentColor = accentColor,
+                        fontFamily = fontFamily,
+                        topInset = statusBarTopPadding,
+                        pullDownOverscrollPxProvider = { topPlatePullPx.value },
+                        logoBgId = effectiveLogoBg,
+                        logoPieceId = effectiveLogoPiece,
+                        logoPieceWhite = effectiveLogoPieceWhite,
+                        logoPieceStyle = effectiveLogoPieceStyle,
+                        onLogoClick = {
+                            settingsManager.playClickSound()
+                            showAppLogoModal = true
+                        },
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
 
-                // FLOATING BOTTOM PILL NAVIGATION TRAY (zero root recomposition — visibility animated inside graphicsLayer!)
+                // FLOATING SWIPEABLE GLASS BOTTOM PILL NAVIGATION TRAY
                 val shouldMountGlassTray = !isInsideSubPageNow ||
                     navTransitionMode == NavTransitionMode.SUBPAGE_POP ||
                     navTransitionMode == NavTransitionMode.SUBPAGE_PUSH
                 if (shouldMountGlassTray) {
-                    FloatingBottomLiquidGlassTray(
-                        backdrop = chromeBackdrop,
-                        selectedTab = displaySelectedTab,
-                        accentColor = accentColor,
-                        fontFamily = fontFamily,
-                        bottomInset = navBarBottomPadding,
-                        externalSwipeFractionProvider = liveTabSwipeFractionProvider,
-                        isExternalSwipeActive = isBodySwipeControllingTray,
-                        onHoldSwipingChanged = { isTrayHoldSwiping = it },
-                        onHoverTick = { settingsManager.vibrate(12) },
-                        onTabCommittedOnRelease = { committedTabIdx, isQuickTap ->
-                            if (displaySelectedTab != committedTabIdx) {
-                                settingsManager.playClickSound()
-                                val target = HomeNavState(committedTabIdx, null, false)
-                                if (isQuickTap) {
-                                    switchNavStateImmediate(target)
-                                } else {
-                                    animateToNavState(target)
-                                }
+                    val trayVisibilityModifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer {
+                            val vis = when (navTransitionMode) {
+                                NavTransitionMode.SUBPAGE_POP -> navProgress.value.coerceIn(0f, 1f)
+                                NavTransitionMode.SUBPAGE_PUSH -> (1f - navProgress.value).coerceIn(0f, 1f)
+                                else -> if (isInsideSubPageNow) 0f else 1f
                             }
-                        },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .graphicsLayer {
-                                val vis = when (navTransitionMode) {
-                                    NavTransitionMode.SUBPAGE_POP -> navProgress.value.coerceIn(0f, 1f)
-                                    NavTransitionMode.SUBPAGE_PUSH -> (1f - navProgress.value).coerceIn(0f, 1f)
-                                    else -> if (isInsideSubPageNow) 0f else 1f
-                                }
-                                alpha = vis
-                                translationY = (1f - vis) * 36f
+                            alpha = vis
+                            translationY = (1f - vis) * 36f
+                        }
+                    val onCommitTab: (Int, Boolean) -> Unit = { committedTabIdx, isQuickTap ->
+                        if (displaySelectedTab != committedTabIdx) {
+                            settingsManager.playClickSound()
+                            val target = HomeNavState(committedTabIdx, null, false)
+                            if (isQuickTap) {
+                                switchNavStateImmediate(target)
+                            } else {
+                                animateToNavState(target)
                             }
-                    )
+                        }
+                    }
+                    CompositionLocalProvider(LocalLowProcessorAmoledMode provides false) {
+                        if (useBitChordTabTray) {
+                            BitChordLiquidGlassTabTray(
+                                backdrop = chromeBackdrop,
+                                selectedTab = displaySelectedTab,
+                                fontFamily = fontFamily,
+                                bottomInset = navBarBottomPadding,
+                                externalSwipeFractionProvider = liveTabSwipeFractionProvider,
+                                isExternalSwipeActive = isBodySwipeControllingTray,
+                                onHoldSwipingChanged = { isTrayHoldSwiping = it },
+                                onHoverTick = { settingsManager.vibrate(12) },
+                                onTabCommittedOnRelease = onCommitTab,
+                                modifier = trayVisibilityModifier
+                            )
+                        } else {
+                            FloatingBottomLiquidGlassTray(
+                                backdrop = chromeBackdrop,
+                                selectedTab = displaySelectedTab,
+                                accentColor = accentColor,
+                                fontFamily = fontFamily,
+                                bottomInset = navBarBottomPadding,
+                                externalSwipeFractionProvider = liveTabSwipeFractionProvider,
+                                isExternalSwipeActive = isBodySwipeControllingTray,
+                                onHoldSwipingChanged = { isTrayHoldSwiping = it },
+                                onHoverTick = { settingsManager.vibrate(12) },
+                                onTabCommittedOnRelease = onCommitTab,
+                                allowSwipeInMinimal = true,
+                                modifier = trayVisibilityModifier
+                            )
+                        }
+                    }
                 }
             }
 
             // =================================================================
-            // COMPULSORY FIRST-LAUNCH LOGIN OVERLAY (Dissolves into particles over the live Home Screen)
+            // LAYER 3: MODAL LIQUID GLASS SHEETS (Lichess Matchmaking, Local Account, AI Picker, Promotion)
             // =================================================================
-            if (isMandatoryLoginGateActive) {
-                ChesseraFirstLaunchLoginScreen(
-                    backdrop = backdrop,
-                    settingsManager = settingsManager,
-                    accentColor = accentColor,
-                    fontFamily = fontFamily,
-                    topInset = statusBarTopPadding,
-                    bottomInset = navBarBottomPadding,
-                    onSettingsChanged = {
-                        controller.refreshTrigger++
-                    },
-                    onLoginDissolveStart = { user ->
-                        currentAuthUser = user
-                        if (!user.isAnonymous) {
-                            val name = user.displayName.takeIf { it.isNotBlank() } ?: user.username.orEmpty()
-                            if (name.isNotBlank()) {
-                                settingsManager.playerName = name
-                            }
-                        }
-                        selectedTrayTab = 0
-                        activeSettingsCard = null
-                        showPreferredSetupInProfile = false
-                        showManageProfileInProfile = false
-                        showFriendsInProfile = false
-                        showAccountAuthModal = false
-                        isLoginGateDissolving = true
-                        controller.refreshTrigger++
-                    },
-                    onLoginSuccess = { user, _ ->
-                        currentAuthUser = user
-                        isLoginGateDissolving = false
-                        isLoginGateOpen = false
-                    }
-                )
-            }
-
-            // =================================================================
-            // LAYER 3: MODAL LIQUID GLASS SHEETS (AI Picker, Promotion, Freestyle, Game Over, Move Analyzer)
-            // =================================================================
-            if (showOnlineMultiplayerModal && !controller.isPlayingGame) {
-                OnlineMultiplayerRoomSheet(
+            if (controller.showOnlineMultiplayerModal && !controller.isPlayingGame) {
+                LichessMatchmakingSheet(
                     backdrop = chromeBackdrop,
                     settingsManager = settingsManager,
                     accentColor = accentColor,
                     fontFamily = fontFamily,
-                    currentUser = currentAuthUser,
-                    game = game,
-                    initialWaitingRoomCode = waitingRoomCodeForModal,
-                    onMatchStarted = { roomCode, isLocalWhite, oppName, initialState ->
-                        showOnlineMultiplayerModal = false
-                        waitingRoomCodeForModal = null
-                        controller.onStartOnlineMultiplayer?.invoke(
-                            roomCode,
-                            isLocalWhite,
-                            oppName,
-                            initialState
-                        )
+                    isLichessLinked = isLichessLinked,
+                    isMissingChallengeScope = controller.isMissingLichessChallengeScope,
+                    lichessAccount = lichessAccountSummary,
+                    isSearching = controller.isLichessSearching,
+                    searchStatusText = controller.lichessSearchStatus,
+                    initialTab = controller.multiplayerInitialTab,
+                    friendsList = controller.lichessFriendsList,
+                    isLoadingFriends = controller.isLoadingLichessFriends,
+                    friendsStatusMessage = controller.lichessFriendsStatusMessage,
+                    hostedRoom = controller.hostedRoomPayload,
+                    hostedRoomAutoAccept = controller.hostedRoomAutoAccept,
+                    initialJoinRoomCode = controller.pendingJoinRoomCodeInput,
+                    openChallengeResult = controller.openChallengeResult,
+                    roomStatusMessage = controller.roomStatusMessage,
+                    onLoginWithLichess = {
+                        controller.onLaunchLichessLogin()
                     },
-                    onOpenFriendsSection = {
-                        showOnlineMultiplayerModal = false
-                        waitingRoomCodeForModal = null
-                        animateToNavState(
-                            HomeNavState(
-                                tab = 2,
-                                settingsCard = null,
-                                profilePreferred = false,
-                                profileManage = false,
-                                profileFriends = true
-                            )
-                        )
+                    onStartSearch = { timeMinutes, incSeconds, rated ->
+                        controller.onStartLichessSearch(timeMinutes, incSeconds, rated)
                     },
-                    onOpenSignIn = {
-                        showOnlineMultiplayerModal = false
-                        waitingRoomCodeForModal = null
-                        showAccountAuthModal = true
+                    onCancelSearch = {
+                        controller.onCancelLichessSearch()
+                    },
+                    onRefreshFriends = {
+                        controller.onRefreshLichessFriends()
+                    },
+                    onFollowFriend = { username ->
+                        controller.onFollowLichessFriend(username)
+                    },
+                    onUnfollowFriend = { username ->
+                        controller.onUnfollowLichessFriend(username)
+                    },
+                    onOpenChallengeSetup = { username ->
+                        controller.challengeSetupTargetUsername = username
+                    },
+                    onCreateHostedRoom = { limitSec, incSec, hostColor, rated, autoAccept ->
+                        controller.onCreateHostedRoom(limitSec, incSec, hostColor, rated, autoAccept)
+                    },
+                    onHostedRoomAutoAcceptChanged = { auto ->
+                        controller.onHostedRoomAutoAcceptChanged(auto)
+                    },
+                    onCloseHostedRoom = {
+                        controller.onCloseHostedRoom()
+                    },
+                    onJoinRoomCode = { code ->
+                        controller.onJoinRoomCode(code)
+                    },
+                    onCreateOpenWebLink = { limitSec, incSec ->
+                        controller.onCreateOpenWebLink(limitSec, incSec)
+                    },
+                    onClearOpenWebLink = {
+                        controller.onClearOpenWebLink()
+                    },
+                    onOpenWebSeatUrl = { url ->
+                        controller.onOpenExternalWebUrl(url)
                     },
                     onDismiss = {
-                        showOnlineMultiplayerModal = false
-                        waitingRoomCodeForModal = null
+                        controller.showOnlineMultiplayerModal = false
                     }
+                )
+            }
+
+            if (controller.challengeSetupTargetUsername != null && !controller.isPlayingGame) {
+                ChallengeSetupDialog(
+                    backdrop = chromeBackdrop,
+                    settingsManager = settingsManager,
+                    accentColor = accentColor,
+                    fontFamily = fontFamily,
+                    targetUsername = controller.challengeSetupTargetUsername!!,
+                    onSendChallenge = { target, limitSec, incSec, color, rated ->
+                        controller.challengeSetupTargetUsername = null
+                        controller.onSendDirectLichessChallenge(target, limitSec, incSec, color, rated)
+                    },
+                    onDismiss = {
+                        controller.challengeSetupTargetUsername = null
+                    }
+                )
+            }
+
+            if (controller.waitingChallengeOpponent != null && !controller.isPlayingGame) {
+                WaitingChallengeDialog(
+                    backdrop = chromeBackdrop,
+                    settingsManager = settingsManager,
+                    accentColor = accentColor,
+                    fontFamily = fontFamily,
+                    opponentUsername = controller.waitingChallengeOpponent!!,
+                    onCancelChallenge = {
+                        controller.onCancelWaitingLichessChallenge()
+                    }
+                )
+            }
+
+            if (controller.incomingLichessInvite != null && !controller.isPlayingGame) {
+                LiveIncomingLichessInviteBanner(
+                    backdrop = chromeBackdrop,
+                    settingsManager = settingsManager,
+                    fontFamily = fontFamily,
+                    challenge = controller.incomingLichessInvite!!,
+                    onAccept = {
+                        controller.onAcceptIncomingLichessInvite()
+                    },
+                    onDecline = {
+                        controller.onDeclineIncomingLichessInvite()
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter)
                 )
             }
 
@@ -2235,83 +2241,32 @@ fun ChesseraLiquidGlassApp(
                 )
             }
 
-            if (incomingGameInvite != null && currentAuthUser != null && !currentAuthUser!!.isAnonymous) {
-                LiveIncomingGameInviteBanner(
-                    backdrop = chromeBackdrop,
-                    settingsManager = settingsManager,
-                    accentColor = accentColor,
-                    fontFamily = fontFamily,
-                    topInset = statusBarTopPadding,
-                    currentUser = currentAuthUser!!,
-                    invite = incomingGameInvite!!,
-                    onAcceptedMatchReady = { snap ->
-                        incomingGameInvite = null
-                        showOnlineMultiplayerModal = false
-                        waitingRoomCodeForModal = null
-                        val opp = if (snap.hostUsername.isNotBlank()) "@${snap.hostUsername}" else snap.hostName.ifBlank { "Friend" }
-                        controller.onStartOnlineMultiplayer?.invoke(
-                            snap.roomCode,
-                            false,
-                            opp,
-                            snap.serializedGameState
-                        )
-                    },
-                    onDeclinedOrDismissed = {
-                        incomingGameInvite = null
-                    },
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
-            }
-
-            if (isCompulsoryUsernameSetupActive && !showAccountAuthModal) {
-                CompulsoryFirstTimeUsernameSheet(
-                    backdrop = chromeBackdrop,
-                    settingsManager = settingsManager,
-                    accentColor = accentColor,
-                    fontFamily = fontFamily,
-                    currentUser = currentAuthUser!!,
-                    onCompleted = { completedUser, _ ->
-                        currentAuthUser = completedUser
-                        val name = completedUser.displayName.takeIf { it.isNotBlank() }
-                            ?: completedUser.username.orEmpty()
-                        if (name.isNotBlank()) {
-                            settingsManager.playerName = name
-                        }
-                        controller.refreshTrigger++
-                    },
-                    onSignOutInstead = {
-                        overscrollScope.launch {
-                            ChesseraAuthManager.signOut(transitionCtx)
-                            currentAuthUser = null
-                            controller.refreshTrigger++
-                        }
-                    }
-                )
-            }
-
-            if (showAccountAuthModal && !controller.isPlayingGame) {
+            if (controller.showAccountAuthModal && !controller.isPlayingGame) {
                 AccountAuthLiquidGlassSheet(
                     backdrop = chromeBackdrop,
                     settingsManager = settingsManager,
                     accentColor = accentColor,
                     fontFamily = fontFamily,
-                    currentUser = currentAuthUser,
-                    onSettingsChanged = {
-                        controller.refreshTrigger++
+                    localProfile = localProfileSnapshot,
+                    isLichessLinked = isLichessLinked,
+                    lichessAccount = lichessAccountSummary,
+                    isMissingChallengeScope = controller.isMissingLichessChallengeScope,
+                    lichessStatusMessage = controller.lichessAuthStatusMessage,
+                    isBusy = controller.isLichessAuthBusy,
+                    onSaveDisplayNameAndColor = { name, colorArgb, boardMode ->
+                        controller.onSaveLocalProfile(name, colorArgb, boardMode)
                     },
-                    onAuthSuccess = { user, _ ->
-                        currentAuthUser = user
-                        if (!user.isAnonymous) {
-                            val name = user.displayName.takeIf { it.isNotBlank() } ?: user.username.orEmpty()
-                            if (name.isNotBlank()) {
-                                settingsManager.playerName = name
-                            }
-                        }
-                        showAccountAuthModal = false
-                        controller.refreshTrigger++
+                    onLoginWithLichess = {
+                        controller.onLaunchLichessLogin()
+                    },
+                    onRefreshLichessAccount = {
+                        controller.onRefreshLichessProfile()
+                    },
+                    onDisconnectLichess = {
+                        controller.onDisconnectLichess()
                     },
                     onDismiss = {
-                        showAccountAuthModal = false
+                        controller.showAccountAuthModal = false
                     }
                 )
             }
@@ -2562,31 +2517,16 @@ fun ChesseraLiquidGlassApp(
             }
 
             if (showOpponentProfilePopup && controller.isPlayingGame && game.isOnlineMultiplayerMode) {
-                val oppRaw = game.onlineOpponentName.orEmpty().trim()
-                val oppUname = ChesseraMultiplayerManager.currentOpponentUsername.ifBlank {
-                    oppRaw.removePrefix("@")
-                }
-                val oppDisplay = ChesseraMultiplayerManager.currentOpponentDisplayName.takeIf {
-                    it.isNotBlank() && it != "Friend" && it != "Waiting..."
-                } ?: oppRaw.removePrefix("@").ifBlank { "Friend" }
-
-                FriendProfileInfoPopupSheet(
+                LichessOpponentInfoDialog(
                     backdrop = chromeBackdrop,
                     settingsManager = settingsManager,
                     accentColor = accentColor,
                     fontFamily = fontFamily,
-                    initialProfile = ChesseraPlayerPublicProfile(
-                        displayName = oppDisplay,
-                        username = oppUname,
-                        eloRating = ChesseraMultiplayerManager.currentOpponentElo,
-                        isOnline = true,
-                        bannerBg = ChesseraMultiplayerManager.currentOpponentBannerBg,
-                        bannerPiece = ChesseraMultiplayerManager.currentOpponentBannerPiece,
-                        bannerPieceWhite = ChesseraMultiplayerManager.currentOpponentBannerPieceWhite,
-                        bannerPieceStyle = ChesseraMultiplayerManager.currentOpponentBannerPieceStyle
-                    ),
-                    activeRoomCode = game.onlineRoomCode,
-                    currentUser = currentAuthUser,
+                    opponentName = game.onlineOpponentName.orEmpty().ifBlank { "Lichess Opponent" },
+                    opponentRating = controller.lichessOpponentRating,
+                    speedLabel = controller.lichessMatchSpeed,
+                    rated = controller.lichessMatchRated,
+                    gameId = game.onlineRoomCode.orEmpty(),
                     onDismiss = {
                         showOpponentProfilePopup = false
                     }
@@ -3099,6 +3039,7 @@ fun FloatingBottomLiquidGlassTray(
     onHoldSwipingChanged: (Boolean) -> Unit = {},
     onHoverTick: () -> Unit,
     onTabCommittedOnRelease: (Int, Boolean) -> Unit,
+    allowSwipeInMinimal: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val tabs = listOf(
@@ -3108,8 +3049,8 @@ fun FloatingBottomLiquidGlassTray(
         Triple(3, "Settings", AppleSymbolView.SYM_GEAR)
     )
 
-    // NOTHING PHONE MINIMAL DOCK (Low-Processor Mode: Dark or Light Matte Pill, Zero Glass/Animations)
-    if (LocalLowProcessorAmoledMode.current) {
+    // STATIC MINIMAL DOCK (only when Swipeable Glass Tray is turned OFF in Minimal Appearance)
+    if (LocalLowProcessorAmoledMode.current && !allowSwipeInMinimal) {
         val isLight = isNothingLightTheme()
         Box(
             modifier = modifier
@@ -3595,7 +3536,7 @@ fun PlayTabContent(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Play with Friends",
+                text = "Play on Lichess",
                 color = uiPrimaryText(),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
@@ -3622,7 +3563,7 @@ fun PlayTabContent(
                             .background(Color(0xFF30D158), CircleShape)
                     )
                     Text(
-                        text = "ONLINE",
+                        text = "LICHESS",
                         color = Color(0xFF30D158),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
@@ -3632,7 +3573,7 @@ fun PlayTabContent(
                     )
                 }
                 Text(
-                    text = "Invite & Play",
+                    text = "Rapid & Classical",
                     color = uiSecondaryText(),
                     fontSize = 11.5.sp,
                     fontFamily = fontFamily,
@@ -3651,7 +3592,7 @@ fun PlayTabContent(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "Room Code",
+                text = "Matchmaking",
                 color = Color.White,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -3807,6 +3748,9 @@ fun HistoryTabContent(
     accentColor: Color,
     fontFamily: FontFamily,
     trigger: Int,
+    localHistoryGames: List<LocalHistoryDb.GameRecord> = emptyList(),
+    onLoadLocalHistoryGame: (Long) -> Unit = {},
+    onDeleteLocalHistoryGame: (Long) -> Unit = {},
     onLoadHistoryState: (String) -> Unit,
     onAnalyzePreviousGame: () -> Unit,
     onClearHistory: () -> Unit
@@ -3833,8 +3777,9 @@ fun HistoryTabContent(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        LiquidSectionLabel(text = "RECENT MATCHES (${historyList.size})", fontFamily = fontFamily)
-        if (historyList.isNotEmpty()) {
+        val totalShown = if (localHistoryGames.isNotEmpty()) localHistoryGames.size else historyList.size
+        LiquidSectionLabel(text = "COMPLETED GAMES ($totalShown)", fontFamily = fontFamily)
+        if (localHistoryGames.isNotEmpty() || historyList.isNotEmpty()) {
             Box(
                 modifier = Modifier
                     .liquidBouncyClick(onClick = onClearHistory)
@@ -3852,7 +3797,7 @@ fun HistoryTabContent(
         }
     }
 
-    if (historyList.isEmpty()) {
+    if (localHistoryGames.isEmpty() && historyList.isEmpty()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3878,7 +3823,7 @@ fun HistoryTabContent(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Finish or save a match to review moves and analyze your latest game.",
+                text = "Finish any offline or Lichess match to save it to local SQLite storage for post-game Stockfish review.",
                 color = uiSecondaryText(),
                 fontSize = 13.sp,
                 fontFamily = fontFamily,
@@ -3886,6 +3831,92 @@ fun HistoryTabContent(
             )
         }
     } else {
+        if (localHistoryGames.isNotEmpty()) {
+            val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+            localHistoryGames.forEach { rec ->
+                val modeBadge = when (rec.mode) {
+                    LocalProfileManager.MODE_LICHESS -> "LICHESS"
+                    LocalProfileManager.MODE_PASS_AND_PLAY -> "PASS & PLAY"
+                    LocalProfileManager.MODE_FREESTYLE -> "FREESTYLE"
+                    else -> "VS STOCKFISH"
+                }
+                val dateLabel = remember(rec.timestamp) { dateFmt.format(Date(rec.timestamp)) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .liquidBouncyClick { onLoadLocalHistoryGame(rec.id) }
+                        .ios26LiquidGlass(
+                            backdrop = backdrop,
+                            shape = RoundedCornerShape(22.dp),
+                            cornerRadius = 22.dp,
+                            tintColor = if (rec.mode == LocalProfileManager.MODE_LICHESS) Color(0xFF30D158) else accentColor,
+                            surfaceAlpha = 0.16f
+                        )
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .ios26LiquidGlass(
+                                backdrop = backdrop,
+                                shape = RoundedCornerShape(14.dp),
+                                cornerRadius = 14.dp,
+                                tintColor = accentColor,
+                                surfaceAlpha = 0.24f
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = rec.result,
+                            color = uiPrimaryText(),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = fontFamily
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${rec.whiteName} vs ${rec.blackName}",
+                            color = uiPrimaryText(),
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = fontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "$modeBadge  •  ${rec.moveCount} plies  •  $dateLabel",
+                            color = uiSecondaryText(),
+                            fontSize = 11.5.sp,
+                            fontFamily = fontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Tap to load & analyze with Stockfish",
+                            color = Color(0xFF30D158),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = fontFamily
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    LiquidGlassSymbolCircleButton(
+                        backdrop = backdrop,
+                        symbolName = AppleSymbolView.SYM_CLOSE,
+                        tintColor = Color(0xFFF43F5E),
+                        size = 30.dp,
+                        onClick = { onDeleteLocalHistoryGame(rec.id) }
+                    )
+                }
+            }
+        }
+
         historyList.forEachIndexed { index, item ->
             val isMostRecentPreviousGame = (index == 0)
 
@@ -4008,18 +4039,19 @@ fun ProfileTabContent(
     selectedEngineId: String,
     showPreferredSetup: Boolean,
     showManageProfile: Boolean = false,
-    showFriends: Boolean = false,
-    authUser: ChesseraAuthUser? = null,
-    game: chessGame? = null,
+    localProfile: LocalProfileManager.ProfileSnapshot,
+    isLichessLinked: Boolean = false,
+    isMissingChallengeScope: Boolean = false,
+    lichessAccount: TokenVault.LichessAccountSummary? = null,
+    lichessStatusMessage: String? = null,
     isAuthBusy: Boolean = false,
     onOpenManageProfile: () -> Unit = {},
     onShowManageProfileChanged: (Boolean) -> Unit = {},
-    onOpenFriends: () -> Unit = {},
-    onShowFriendsChanged: (Boolean) -> Unit = {},
-    onOpenRoomLobbyWithCode: (String?) -> Unit = {},
-    onProfileUpdated: (ChesseraAuthUser, String) -> Unit = { _, _ -> },
-    onOpenSignIn: () -> Unit = {},
-    onSignOut: () -> Unit = {},
+    onOpenPlayLichess: () -> Unit = {},
+    onSaveLocalProfile: (String, Int, String) -> Unit = { _, _, _ -> },
+    onLoginWithLichess: () -> Unit = {},
+    onRefreshLichessAccount: () -> Unit = {},
+    onDisconnectLichess: () -> Unit = {},
     onShowPreferredSetupChanged: (Boolean) -> Unit,
     onOpenEnginePicker: () -> Unit,
     onWoodChanged: (Int) -> Unit,
@@ -4033,28 +4065,6 @@ fun ProfileTabContent(
     val secondaryText = uiSecondaryText()
     val cardRadius = if (lowProcessorAmoledMode) 20.dp else 24.dp
 
-    // =========================================================================
-    // FRIENDS & ONLINE GAME REQUESTS SUB-PAGE
-    // =========================================================================
-    if (showFriends) {
-        FriendsAndInvitesSubPageContent(
-            backdrop = backdrop,
-            settingsManager = settingsManager,
-            accentColor = accentColor,
-            fontFamily = fontFamily,
-            lowProcessorAmoledMode = lowProcessorAmoledMode,
-            authUser = authUser,
-            game = game ?: chessGame("online_multiplayer"),
-            onBackToProfile = { onShowFriendsChanged(false) },
-            onOpenRoomLobbyWithCode = onOpenRoomLobbyWithCode,
-            onOpenSignIn = onOpenSignIn
-        )
-        return
-    }
-
-    // =========================================================================
-    // MANAGE PROFILE SUB-PAGE (EDIT NAME & @USERNAME WITH 3-CHANGE LIMIT)
-    // =========================================================================
     if (showManageProfile) {
         ManageProfileSubPageContent(
             backdrop = backdrop,
@@ -4062,10 +4072,17 @@ fun ProfileTabContent(
             accentColor = accentColor,
             fontFamily = fontFamily,
             lowProcessorAmoledMode = lowProcessorAmoledMode,
-            authUser = authUser,
+            localProfile = localProfile,
+            isLichessLinked = isLichessLinked,
+            lichessAccount = lichessAccount,
+            isMissingChallengeScope = isMissingChallengeScope,
+            lichessStatusMessage = lichessStatusMessage,
+            isBusy = isAuthBusy,
             onBackToProfile = { onShowManageProfileChanged(false) },
-            onProfileUpdated = onProfileUpdated,
-            onOpenSignIn = onOpenSignIn
+            onSaveLocalProfile = onSaveLocalProfile,
+            onLoginWithLichess = onLoginWithLichess,
+            onRefreshLichessAccount = onRefreshLichessAccount,
+            onDisconnectLichess = onDisconnectLichess
         )
         return
     }
@@ -4299,62 +4316,66 @@ fun ProfileTabContent(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = authUser?.displayName?.takeIf { it.isNotBlank() } ?: settingsManager.playerName,
-                color = uiPrimaryText(),
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = fontFamily,
-                letterSpacing = (-0.5).sp
-            )
-            if (authUser != null && !authUser.isAnonymous && !authUser.username.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "@${authUser.username}  •  ${authUser.remainingUsernameChanges}/3 username changes left",
-                    color = secondaryText,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                LocalProfileAvatarCircle(
+                    initials = localProfile.initials,
+                    accentColorArgb = localProfile.accentColorArgb,
+                    size = 40.dp,
                     fontFamily = fontFamily
                 )
+                Text(
+                    text = localProfile.displayName,
+                    color = uiPrimaryText(),
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = fontFamily,
+                    letterSpacing = (-0.5).sp
+                )
             }
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "$rankBadge  •  ELO $elo",
+                text = "$rankBadge  •  ELO $elo  •  ${localProfile.preferredBoardMode} Preferred",
                 color = accentColor,
-                fontSize = 14.sp,
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = fontFamily
             )
             ProfileAccountActionSection(
-                authUser = authUser,
+                localProfile = localProfile,
+                isLichessLinked = isLichessLinked,
+                lichessAccount = lichessAccount,
+                isMissingChallengeScope = isMissingChallengeScope,
                 isBusy = isAuthBusy,
                 accentColor = accentColor,
                 fontFamily = fontFamily,
                 onOpenManageProfile = onOpenManageProfile,
-                onOpenFriends = onOpenFriends,
-                onOpenSignIn = onOpenSignIn,
-                onSignOut = onSignOut
+                onOpenPlayLichess = onOpenPlayLichess,
+                onLoginWithLichess = onLoginWithLichess,
+                onDisconnectLichess = onDisconnectLichess
             )
         }
     }
 
     Spacer(modifier = Modifier.height(18.dp))
-    LiquidSectionLabel(text = "ONLINE & FRIENDS", fontFamily = fontFamily)
+    LiquidSectionLabel(text = "LICHESS ONLINE", fontFamily = fontFamily)
 
-    val friendsSubtitle = if (authUser != null && !authUser.isAnonymous) {
-        "Online Friends • Invite & Request Live Game • Room Code"
+    val lichessCardSubtitle = if (isLichessLinked && lichessAccount != null) {
+        "${lichessAccount.username} • ${buildLichessRatingSummary(lichessAccount)} • Tap to Play"
     } else {
-        "Play with Room Code • Sign in to manage Online Friends"
+        "Optional OAuth2 PKCE • Rapid (10+5, 15+10) & Classical (20+0)"
     }
 
     LiquidGlassNavigationCard(
         backdrop = backdrop,
         symbolName = AppleSymbolView.SYM_PERSONS,
         tintColor = Color(0xFF30D158),
-        title = "Friends & Online Matches",
-        subtitle = friendsSubtitle,
+        title = "Play on Lichess",
+        subtitle = lichessCardSubtitle,
         fontFamily = fontFamily,
-        onClick = onOpenFriends
+        onClick = onOpenPlayLichess
     )
 
     Spacer(modifier = Modifier.height(18.dp))
@@ -4492,13 +4513,19 @@ fun SettingsTabContent(
     fontFamily: FontFamily,
     activeSettingsCard: String?,
     onActiveSettingsCardChanged: (String?) -> Unit,
-    authUser: ChesseraAuthUser? = null,
+    localProfile: LocalProfileManager.ProfileSnapshot,
+    isLichessLinked: Boolean = false,
+    lichessAccount: TokenVault.LichessAccountSummary? = null,
     onOpenAccountAuth: () -> Unit = {},
     lowProcessorAmoledMode: Boolean,
     nothingLightMode: Boolean,
     reduceAnimations: Boolean,
     reduceGlassEffect: Boolean,
     pauseAmbientLighting: Boolean,
+    useBitChordTabTray: Boolean = true,
+    onUseBitChordTabTrayChanged: (Boolean) -> Unit = {},
+    minimalSwipeableTray: Boolean = true,
+    onMinimalSwipeableTrayChanged: (Boolean) -> Unit = {},
     appearanceMode: Int,
     fontStyle: Int,
     woodStyle: Int,
@@ -4741,15 +4768,55 @@ fun SettingsTabContent(
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = if (nothingLightMode) {
-                                "Clean matte paper-white Nothing Light theme with zero glass blur & zero animations."
+                                "Clean matte light theme with reduced blur."
                             } else {
-                                "Pure #000000 AMOLED Nothing Dark theme with zero glass blur & zero animations."
+                                "Pure AMOLED dark theme with reduced blur."
                             },
                             color = secondaryText,
                             fontSize = 12.sp,
                             fontFamily = fontFamily,
                             lineHeight = 17.sp
                         )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        LiquidSwitchRow(
+                            label = "Swipeable Glass Tray",
+                            checked = minimalSwipeableTray,
+                            accentColor = accentColor,
+                            fontFamily = fontFamily
+                        ) { enabled ->
+                            settingsManager.playClickSound()
+                            onMinimalSwipeableTrayChanged(enabled)
+                        }
+                        Text(
+                            text = if (minimalSwipeableTray) {
+                                "Hold and swipe across the floating glass tray to switch tabs."
+                            } else {
+                                "Static tap-only dock with zero animations."
+                            },
+                            color = secondaryText,
+                            fontSize = 11.5.sp,
+                            fontFamily = fontFamily,
+                            lineHeight = 15.sp
+                        )
+
+                        if (minimalSwipeableTray) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text("Bottom Tab Tray Style", color = primaryText, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LiquidSegmentedPicker(
+                                backdrop = backdrop,
+                                options = listOf("Classic", "Liquid Lens"),
+                                selectedIndex = if (useBitChordTabTray) 1 else 0,
+                                accentColor = accentColor,
+                                fontFamily = fontFamily,
+                                onSelect = { idx ->
+                                    settingsManager.playClickSound()
+                                    onUseBitChordTabTrayChanged(idx == 1)
+                                }
+                            )
+                        }
+
                         Spacer(modifier = Modifier.height(14.dp))
                         Text("Chess Pieces Style", color = primaryText, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
                         Spacer(modifier = Modifier.height(8.dp))
@@ -4782,7 +4849,7 @@ fun SettingsTabContent(
                         Spacer(modifier = Modifier.height(16.dp))
                         Text("Chess Pieces Style", color = primaryText, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
                         Text(
-                            text = "Chess.com Neo • Lichess CBurnett • Classic Merida • Chess Prince Royal Gold & more",
+                            text = "Neo • Staunton • Classic • Royal Gold & more",
                             color = secondaryText,
                             fontSize = 11.5.sp,
                             fontFamily = fontFamily
@@ -4829,6 +4896,33 @@ fun SettingsTabContent(
                                 settingsManager.playClickSound()
                                 onFontChanged(it)
                             }
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text("Bottom Tab Tray Style", color = primaryText, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LiquidSegmentedPicker(
+                            backdrop = backdrop,
+                            options = listOf("Classic", "Liquid Lens"),
+                            selectedIndex = if (useBitChordTabTray) 1 else 0,
+                            accentColor = accentColor,
+                            fontFamily = fontFamily,
+                            onSelect = { idx ->
+                                settingsManager.playClickSound()
+                                onUseBitChordTabTrayChanged(idx == 1)
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Text(
+                            text = if (useBitChordTabTray) {
+                                "Lifted glass lens pill with smooth spring swipe physics."
+                            } else {
+                                "Hold-to-expand glass bar with smooth sliding capsule."
+                            },
+                            color = secondaryText,
+                            fontSize = 11.5.sp,
+                            fontFamily = fontFamily,
+                            lineHeight = 15.sp
                         )
 
                         Spacer(modifier = Modifier.height(18.dp))
@@ -5672,19 +5766,17 @@ fun SettingsTabContent(
     Spacer(modifier = Modifier.height(16.dp))
     LiquidSectionLabel(text = "SETTINGS", fontFamily = fontFamily)
 
-    // 0. ACCOUNT & SIGN-IN CARD (Google, Email / @username, Guest on free Spark plan)
-    val accountSubtitle = when {
-        authUser == null -> "Sign in with Google, Email / @username, or Guest"
-        authUser.isAnonymous -> "Guest Session • Tap to link Google or Email"
-        !authUser.username.isNullOrBlank() -> "${authUser.providerLabel} • @${authUser.username} • Manage in Profile"
-        !authUser.email.isNullOrBlank() -> "${authUser.providerLabel} • ${authUser.email} • Manage in Profile"
-        else -> "${authUser.providerLabel} • ${authUser.displayName}"
+    // 0. LOCAL PROFILE & LICHESS ACCOUNT CARD (Zero-account offline-first + Optional Lichess OAuth2 PKCE)
+    val accountSubtitle = if (isLichessLinked && lichessAccount != null) {
+        "Lichess: ${lichessAccount.username} • ${buildLichessRatingSummary(lichessAccount)}"
+    } else {
+        "Local Profile (${localProfile.totalGames()} games) • Optional Login with Lichess"
     }
     LiquidGlassNavigationCard(
         backdrop = backdrop,
         symbolName = AppleSymbolView.SYM_PROFILE,
-        tintColor = if (authUser != null && !authUser.isAnonymous) Color(0xFF30D158) else accentColor,
-        title = if (authUser != null) authUser.displayName else "Account & Sign-In",
+        tintColor = if (isLichessLinked) Color(0xFF30D158) else accentColor,
+        title = localProfile.displayName,
         subtitle = accountSubtitle,
         fontFamily = fontFamily,
         onClick = onOpenAccountAuth
@@ -6710,14 +6802,27 @@ fun GameplayFloatingLiquidGlassHUD(
     val topIsWhite = !isBottomWhite
     val isVsBotOffline = !game.isOnlineMultiplayerMode && !isPassAndPlayMode && !isFreestyleMode
     val topLabel = when {
-        game.isOnlineMultiplayerMode -> game.onlineOpponentName.take(10).ifBlank { if (topIsWhite) "White" else "Black" }
+        game.isOnlineMultiplayerMode -> {
+            val rawOpp = game.onlineOpponentName.orEmpty().trim()
+            val withRating = if (controller.lichessOpponentRating > 0 && rawOpp.isNotBlank()) {
+                "$rawOpp (${controller.lichessOpponentRating})"
+            } else {
+                rawOpp
+            }
+            withRating.take(20).ifBlank { if (topIsWhite) "White" else "Black" }
+        }
         isVsBotOffline -> botDisplayName
         else -> "Black"
     }
     val bottomLabel = playerDisplayName.ifBlank { if (isBottomWhite) "White" else "Black" }
     val bottomAvatarStyle = playerAvatarStyle
     val topAvatarStyle = when {
-        game.isOnlineMultiplayerMode -> ChesseraMultiplayerManager.currentOpponentAvatarStyle()
+        game.isOnlineMultiplayerMode -> ProfileAvatarStyle(
+            bannerBgId = 3,
+            bannerPieceId = 5,
+            bannerPieceWhite = topIsWhite,
+            bannerPieceStyle = pieceStyle
+        )
         isVsBotOffline -> ProfileAvatarStyle(
             bannerBgId = 2,
             bannerPieceId = 4,
@@ -6871,8 +6976,8 @@ fun GameplayFloatingLiquidGlassHUD(
                 }
             }
 
-            if (controller.isPostGameReviewMode) {
-                // Post-Game Animated White/Black Evaluation Bar
+            if (controller.isPostGameReviewMode && !controller.isLichessFairPlayLocked) {
+                // Post-Game Animated White/Black Evaluation Bar (Fair-Play: disabled during live Lichess match)
                 ChessEvaluationBar(
                     backdrop = backdrop,
                     evalScoreText = controller.evalScoreText,
@@ -6911,6 +7016,80 @@ fun GameplayFloatingLiquidGlassHUD(
                     showOnlineDot = game.isOnlineMultiplayerMode,
                     onProfileIconClick = if (game.isOnlineMultiplayerMode) onOpponentProfileClick else null
                 )
+            }
+
+            if (game.isOnlineMultiplayerMode && (controller.lichessWhiteTimeMs > 0L || controller.lichessBlackTimeMs > 0L)) {
+                val topClockMs = if (topIsWhite) controller.lichessWhiteTimeMs else controller.lichessBlackTimeMs
+                val botClockMs = if (isBottomWhite) controller.lichessWhiteTimeMs else controller.lichessBlackTimeMs
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .ios26LiquidGlass(
+                                backdrop = backdrop,
+                                shape = RoundedCornerShape(14.dp),
+                                cornerRadius = 14.dp,
+                                tintColor = accentColor,
+                                surfaceAlpha = 0.16f
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${topLabel.take(10)}: ${formatLichessClock(topClockMs)}",
+                            color = uiPrimaryText(),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .ios26LiquidGlass(
+                                backdrop = backdrop,
+                                shape = RoundedCornerShape(14.dp),
+                                cornerRadius = 14.dp,
+                                tintColor = Color(0xFF30D158),
+                                surfaceAlpha = 0.18f
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${bottomLabel.take(10)}: ${formatLichessClock(botClockMs)}",
+                            color = uiPrimaryText(),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+
+            if (game.isOnlineMultiplayerMode && !controller.lichessNonBlockingNotice.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .ios26LiquidGlass(
+                            backdrop = backdrop,
+                            shape = RoundedCornerShape(14.dp),
+                            cornerRadius = 14.dp,
+                            tintColor = Color(0xFFFFD60A),
+                            surfaceAlpha = 0.22f
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = controller.lichessNonBlockingNotice!!,
+                        color = uiPrimaryText(),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = fontFamily,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
 
@@ -6971,13 +7150,15 @@ fun GameplayFloatingLiquidGlassHUD(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                LiquidGlassSymbolCircleButton(
-                    backdrop = backdrop,
-                    symbolName = AppleSymbolView.SYM_UNDO,
-                    tintColor = accentColor,
-                    size = 42.dp,
-                    onClick = onUndoClick
-                )
+                if (!controller.isLichessFairPlayLocked) {
+                    LiquidGlassSymbolCircleButton(
+                        backdrop = backdrop,
+                        symbolName = AppleSymbolView.SYM_UNDO,
+                        tintColor = accentColor,
+                        size = 42.dp,
+                        onClick = onUndoClick
+                    )
+                }
                 LiquidGlassSymbolCircleButton(
                     backdrop = backdrop,
                     symbolName = AppleSymbolView.SYM_SAVE,
@@ -7003,7 +7184,7 @@ fun GameplayFloatingLiquidGlassHUD(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (controller.isPostGameReviewMode) {
+            if (controller.isPostGameReviewMode && !controller.isLichessFairPlayLocked) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -7159,53 +7340,129 @@ fun GameplayFloatingLiquidGlassHUD(
                 horizontalArrangement = Arrangement.spacedBy(if (controller.isPostGameReviewMode) 14.dp else 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (controller.isPostGameReviewMode && controller.isInHistoricalReview) {
+                if (controller.isLichessFairPlayLocked) {
+                    val canAbort = game.moveAnalysisLog.size < 2
+                    var confirmResign by remember { mutableStateOf(false) }
+
+                    if (canAbort) {
+                        Box(
+                            modifier = Modifier
+                                .liquidBouncyClick(pressedScale = 0.94f) {
+                                    controller.onLichessAbort()
+                                }
+                                .background(Color(0xFFFF9F0A).copy(alpha = 0.26f), RoundedCornerShape(18.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "Abort",
+                                color = uiPrimaryText(),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = fontFamily
+                            )
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
-                            .liquidBouncyClick(pressedScale = 0.93f) {
-                                controller.onResumeFromReviewPly()
+                            .liquidBouncyClick(pressedScale = 0.94f) {
+                                confirmResign = false
+                                controller.onLichessDraw()
                             }
                             .background(
-                                color = Color(0xFF1BACA6).copy(alpha = 0.36f),
-                                shape = RoundedCornerShape(20.dp)
+                                color = if (controller.lichessOpponentOfferedDraw) Color(0xFF30D158).copy(alpha = 0.34f)
+                                else Color(0xFF0A84FF).copy(alpha = 0.24f),
+                                shape = RoundedCornerShape(18.dp)
                             )
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "▶ Resume Here",
+                            text = if (controller.lichessOpponentOfferedDraw) "Accept Draw" else "Draw",
                             color = uiPrimaryText(),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
                             fontFamily = fontFamily
                         )
                     }
+
+                    Box(
+                        modifier = Modifier
+                            .liquidBouncyClick(pressedScale = 0.94f) {
+                                if (!confirmResign) {
+                                    confirmResign = true
+                                } else {
+                                    confirmResign = false
+                                    controller.onLichessResign()
+                                }
+                            }
+                            .background(Color(0xFFF43F5E).copy(alpha = if (confirmResign) 0.42f else 0.26f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = if (confirmResign) "Tap to Resign" else "Resign",
+                            color = uiPrimaryText(),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = fontFamily
+                        )
+                    }
+                } else {
+                    if (controller.isPostGameReviewMode && controller.isInHistoricalReview) {
+                        Box(
+                            modifier = Modifier
+                                .liquidBouncyClick(pressedScale = 0.93f) {
+                                    controller.onResumeFromReviewPly()
+                                }
+                                .background(
+                                    color = Color(0xFF1BACA6).copy(alpha = 0.36f),
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "▶ Resume Here",
+                                color = uiPrimaryText(),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFamily = fontFamily
+                            )
+                        }
+                    }
+                    LiquidGlassSymbolCircleButton(
+                        backdrop = backdrop,
+                        symbolName = AppleSymbolView.SYM_UNDO,
+                        tintColor = accentColor,
+                        size = if (controller.isPostGameReviewMode) 42.dp else 46.dp,
+                        onClick = onUndoClick
+                    )
+                    LiquidGlassSymbolCircleButton(
+                        backdrop = backdrop,
+                        symbolName = AppleSymbolView.SYM_SAVE,
+                        tintColor = accentColor,
+                        size = if (controller.isPostGameReviewMode) 42.dp else 46.dp,
+                        onClick = onSaveClick
+                    )
+                    LiquidGlassSymbolCircleButton(
+                        backdrop = backdrop,
+                        symbolName = AppleSymbolView.SYM_NEW_GAME,
+                        tintColor = accentColor,
+                        size = if (controller.isPostGameReviewMode) 42.dp else 46.dp,
+                        onClick = onNewGameClick
+                    )
                 }
-                LiquidGlassSymbolCircleButton(
-                    backdrop = backdrop,
-                    symbolName = AppleSymbolView.SYM_UNDO,
-                    tintColor = accentColor,
-                    size = if (controller.isPostGameReviewMode) 42.dp else 46.dp,
-                    onClick = onUndoClick
-                )
-                LiquidGlassSymbolCircleButton(
-                    backdrop = backdrop,
-                    symbolName = AppleSymbolView.SYM_SAVE,
-                    tintColor = accentColor,
-                    size = if (controller.isPostGameReviewMode) 42.dp else 46.dp,
-                    onClick = onSaveClick
-                )
-                LiquidGlassSymbolCircleButton(
-                    backdrop = backdrop,
-                    symbolName = AppleSymbolView.SYM_NEW_GAME,
-                    tintColor = accentColor,
-                    size = if (controller.isPostGameReviewMode) 42.dp else 46.dp,
-                    onClick = onNewGameClick
-                )
             }
         }
         }
     }
+}
+
+private fun formatLichessClock(ms: Long): String {
+    if (ms <= 0L) return "0:00"
+    val totalSec = ms / 1000L
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return String.format(Locale.US, "%d:%02d", mins, secs)
 }
 
 @Composable

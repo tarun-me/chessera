@@ -11,7 +11,3 @@
 -keep class com.example.chessera.EngineRunner$EngineBridge {
     public *;
 }
-
-# Preserve Firebase / Firestore model & credential classes when R8 runs
--keepclassmembers class com.example.chessera.ChesseraAuthUser { *; }
--keepclassmembers class com.example.chessera.ChesseraGameInvite { *; }
