@@ -29,6 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -61,6 +63,72 @@ private val LICHESS_POOLS = listOf(
     LichessPoolOption("15+10", "15 + 10", "Rapid", 15, 10),
     LichessPoolOption("20+0", "20 + 0", "Classical", 20, 0)
 )
+
+@Composable
+internal fun iosBlue(): Color = if (isNothingLightTheme()) Color(0xFF007AFF) else Color(0xFF0A84FF)
+
+@Composable
+internal fun iosGreen(): Color = if (isNothingLightTheme()) Color(0xFF34C759) else Color(0xFF30D158)
+
+@Composable
+internal fun iosRed(): Color = if (isNothingLightTheme()) Color(0xFFFF3B30) else Color(0xFFFF453A)
+
+@Composable
+internal fun iosOrange(): Color = if (isNothingLightTheme()) Color(0xFFFF9500) else Color(0xFFFF9F0A)
+
+@Composable
+internal fun iosGrayText(): Color = if (isNothingLightTheme()) Color(0xFF6C6C70) else Color(0xFFAEAEB2)
+
+@Composable
+internal fun iosSheetBg(): Color = when {
+    isNothingLightTheme() -> Color(0xFFF2F2F7)
+    LocalLowProcessorAmoledMode.current -> Color(0xFF1C1C1E)
+    else -> Color(0xFF1C1C1E).copy(alpha = 0.90f)
+}
+
+@Composable
+internal fun iosGroupedCardBg(): Color = when {
+    isNothingLightTheme() -> Color.White
+    LocalLowProcessorAmoledMode.current -> Color(0xFF2C2C2E)
+    else -> Color(0xFF2C2C2E).copy(alpha = 0.88f)
+}
+
+@Composable
+internal fun iosControlBg(): Color = when {
+    isNothingLightTheme() -> Color(0xFFE5E5EA)
+    LocalLowProcessorAmoledMode.current -> Color(0xFF3A3A3C)
+    else -> Color(0xFF2C2C2E).copy(alpha = 0.92f)
+}
+
+@Composable
+internal fun iosHairlineBorder(): Color = when {
+    isNothingLightTheme() -> Color(0xFFD1D1D6)
+    else -> Color.White.copy(alpha = 0.14f)
+}
+
+@Composable
+private fun licModalCardSurface(): Color = iosGroupedCardBg()
+
+@Composable
+private fun licModalChipBg(selected: Boolean = false, accent: Color = iosBlue()): Color {
+    val isLight = isNothingLightTheme()
+    return when {
+        selected && isLight -> accent.copy(alpha = 0.16f).compositeOver(Color.White)
+        selected -> accent.copy(alpha = 0.28f).compositeOver(Color(0xFF2C2C2E))
+        else -> iosControlBg()
+    }
+}
+
+@Composable
+private fun licModalChipBorder(selected: Boolean = false, accent: Color = iosBlue()): Color {
+    return if (selected) accent else iosHairlineBorder()
+}
+
+@Composable
+private fun licModalActionBg(accent: Color): Color = accent
+
+@Composable
+private fun licModalActionBorder(accent: Color): Color = accent.copy(alpha = 0.92f)
 
 @Composable
 fun LichessMatchmakingSheet(
@@ -100,7 +168,11 @@ fun LichessMatchmakingSheet(
 ) {
     val context = LocalContext.current
     val primaryText = uiPrimaryText()
-    val secondaryText = uiSecondaryText()
+    val secondaryText = iosGrayText()
+    val sysBlue = iosBlue()
+    val sysGreen = iosGreen()
+    val sysOrange = iosOrange()
+    val useInvertedGlass = !LocalLowProcessorAmoledMode.current
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var selectedPoolIndex by remember { mutableIntStateOf(0) }
     var ratedMatch by remember { mutableStateOf(true) }
@@ -113,6 +185,7 @@ fun LichessMatchmakingSheet(
             .padding(horizontal = 16.dp, vertical = 22.dp),
         contentAlignment = Alignment.Center
     ) {
+        CompositionLocalProvider(LocalInvertedModalGlass provides useInvertedGlass) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -121,12 +194,15 @@ fun LichessMatchmakingSheet(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(28.dp),
                     cornerRadius = 28.dp,
-                    tintColor = Color(0xFF30D158),
+                    tintColor = sysBlue,
                     surfaceAlpha = 0.20f,
-                    blurRadius = 28.dp,
+                    blurRadius = 24.dp,
                     refractionHeight = 14.dp,
-                    refractionAmount = 28.dp
+                    refractionAmount = 24.dp,
+                    isDarkModal = true
                 )
+                .background(iosSheetBg(), RoundedCornerShape(28.dp))
+                .border(1.dp, iosHairlineBorder(), RoundedCornerShape(28.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -154,7 +230,7 @@ fun LichessMatchmakingSheet(
                 LiquidGlassSymbolCircleButton(
                     backdrop = backdrop,
                     symbolName = AppleSymbolView.SYM_CLOSE,
-                    tintColor = accentColor,
+                    tintColor = if (isNothingLightTheme()) Color(0xFF111114) else Color.White,
                     size = 34.dp,
                     onClick = {
                         settingsManager.playClickSound()
@@ -168,8 +244,8 @@ fun LichessMatchmakingSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(uiChipBg(), RoundedCornerShape(18.dp))
-                        .border(1.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                        .background(licModalCardSurface(), RoundedCornerShape(18.dp))
+                        .border(1.dp, licModalChipBorder(), RoundedCornerShape(18.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -202,14 +278,14 @@ fun LichessMatchmakingSheet(
                                 settingsManager.playClickSound()
                                 onLoginWithLichess()
                             }
-                            .background(Color(0xFF0A84FF).copy(alpha = 0.30f), RoundedCornerShape(14.dp))
-                            .border(1.dp, Color(0xFF0A84FF).copy(alpha = 0.80f), RoundedCornerShape(14.dp))
+                            .background(licModalActionBg(sysBlue), RoundedCornerShape(14.dp))
+                            .border(1.dp, licModalActionBorder(sysBlue), RoundedCornerShape(14.dp))
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "Login with Lichess",
-                            color = primaryText,
+                            color = Color.White,
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = fontFamily
@@ -221,23 +297,23 @@ fun LichessMatchmakingSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF30D158).copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                            .border(1.dp, Color(0xFF30D158).copy(alpha = 0.38f), RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                            .background(licModalCardSurface(), RoundedCornerShape(14.dp))
+                            .border(1.dp, iosHairlineBorder(), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(9.dp)
-                                .background(Color(0xFF30D158), CircleShape)
+                                .background(sysGreen, CircleShape)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = lichessAccount.username,
                                 color = primaryText,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 fontFamily = fontFamily,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -245,7 +321,7 @@ fun LichessMatchmakingSheet(
                             Text(
                                 text = buildLichessRatingSummary(lichessAccount),
                                 color = secondaryText,
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 fontFamily = fontFamily
                             )
                         }
@@ -256,8 +332,8 @@ fun LichessMatchmakingSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFFFD60A).copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                            .border(1.dp, Color(0xFFFFD60A).copy(alpha = 0.50f), RoundedCornerShape(14.dp))
+                            .background(licModalChipBg(selected = true, accent = sysOrange), RoundedCornerShape(14.dp))
+                            .border(1.dp, sysOrange.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -276,13 +352,12 @@ fun LichessMatchmakingSheet(
                                     settingsManager.playClickSound()
                                     onLoginWithLichess()
                                 }
-                                .background(Color(0xFF0A84FF).copy(alpha = 0.32f), RoundedCornerShape(10.dp))
-                                .border(1.dp, Color(0xFF0A84FF), RoundedCornerShape(10.dp))
+                                .background(licModalActionBg(sysBlue), RoundedCornerShape(10.dp))
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
                             Text(
                                 text = "Reconnect Lichess",
-                                color = primaryText,
+                                color = Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = fontFamily
@@ -291,35 +366,32 @@ fun LichessMatchmakingSheet(
                     }
                 }
 
-                // Segmented Sub-Tab Bar: Quick Match | Friends | Room Code
+                // Authentic iPhone UISegmentedControl: Quick Match | Friends | Room Code
+                val isLightSeg = isNothingLightTheme()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(uiChipBg(), RoundedCornerShape(14.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .background(if (isLightSeg) Color(0xFFE5E5EA) else Color(0xFF2C2C2E), RoundedCornerShape(12.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     listOf("Quick Match", "Friends", "Room Code").forEachIndexed { idx, tabLabel ->
                         val selected = activeTab == idx
+                        val thumbBg = when {
+                            selected && isLightSeg -> Color.White
+                            selected -> Color(0xFF636366).copy(alpha = 0.68f)
+                            else -> Color.Transparent
+                        }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .liquidBouncyClick(pressedScale = 0.96f) {
-                                    settingsManager.playClickSound()
                                     activeTab = idx
                                     if (idx == 1 && friendsList.isEmpty() && !isLoadingFriends) {
                                         onRefreshFriends()
                                     }
                                 }
-                                .background(
-                                    if (selected) Color(0xFF30D158).copy(alpha = 0.28f) else Color.Transparent,
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .border(
-                                    width = if (selected) 1.dp else 0.dp,
-                                    color = if (selected) Color(0xFF30D158).copy(alpha = 0.70f) else Color.Transparent,
-                                    shape = RoundedCornerShape(10.dp)
-                                )
+                                .background(thumbBg, RoundedCornerShape(9.dp))
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -327,9 +399,10 @@ fun LichessMatchmakingSheet(
                                 text = tabLabel,
                                 color = primaryText,
                                 fontSize = 12.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 fontFamily = fontFamily,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -384,6 +457,7 @@ fun LichessMatchmakingSheet(
                 }
             }
         }
+        }
     }
 }
 
@@ -402,7 +476,10 @@ private fun QuickMatchTabSection(
     onCancelSearch: () -> Unit
 ) {
     val primaryText = uiPrimaryText()
-    val secondaryText = uiSecondaryText()
+    val secondaryText = iosGrayText()
+    val sysBlue = iosBlue()
+    val sysGreen = iosGreen()
+    val sysRed = iosRed()
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
@@ -430,12 +507,12 @@ private fun QuickMatchTabSection(
                             }
                         }
                         .background(
-                            if (selected) Color(0xFF30D158).copy(alpha = 0.24f) else uiChipBg(),
+                            licModalChipBg(selected = selected, accent = sysBlue),
                             RoundedCornerShape(16.dp)
                         )
                         .border(
                             width = 1.dp,
-                            color = if (selected) Color(0xFF30D158) else accentColor.copy(alpha = 0.22f),
+                            color = licModalChipBorder(selected = selected, accent = sysBlue),
                             shape = RoundedCornerShape(16.dp)
                         )
                         .padding(vertical = 12.dp, horizontal = 6.dp),
@@ -475,12 +552,12 @@ private fun QuickMatchTabSection(
                             }
                         }
                         .background(
-                            if (active) Color(0xFF0A84FF).copy(alpha = 0.25f) else uiChipBg(),
+                            licModalChipBg(selected = active, accent = Color(0xFF0A84FF)),
                             RoundedCornerShape(12.dp)
                         )
                         .border(
                             width = 1.dp,
-                            color = if (active) Color(0xFF0A84FF) else Color.White.copy(alpha = 0.16f),
+                            color = licModalChipBorder(selected = active, accent = Color(0xFF0A84FF)),
                             shape = RoundedCornerShape(12.dp)
                         )
                         .padding(vertical = 10.dp),
@@ -532,14 +609,13 @@ private fun QuickMatchTabSection(
                         settingsManager.playClickSound()
                         onCancelSearch()
                     }
-                    .background(Color(0xFFF43F5E).copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0xFFF43F5E).copy(alpha = 0.78f), RoundedCornerShape(14.dp))
+                    .background(licModalActionBg(sysRed), RoundedCornerShape(14.dp))
                     .padding(vertical = 13.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Cancel Search",
-                    color = primaryText,
+                    color = Color.White,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily
@@ -554,14 +630,13 @@ private fun QuickMatchTabSection(
                         settingsManager.playClickSound()
                         onStartSearch(chosen.timeMinutes, chosen.incrementSeconds, ratedMatch)
                     }
-                    .background(Color(0xFF30D158).copy(alpha = 0.30f), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0xFF30D158).copy(alpha = 0.82f), RoundedCornerShape(14.dp))
+                    .background(licModalActionBg(sysGreen), RoundedCornerShape(14.dp))
                     .padding(vertical = 13.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Find ${chosen.label} ${if (ratedMatch) "Rated" else "Casual"} Match",
-                    color = primaryText,
+                    color = Color.White,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily
@@ -585,7 +660,11 @@ private fun FriendsTabSection(
     onOpenChallengeSetup: (String) -> Unit
 ) {
     val primaryText = uiPrimaryText()
-    val secondaryText = uiSecondaryText()
+    val secondaryText = iosGrayText()
+    val sysBlue = iosBlue()
+    val sysGreen = iosGreen()
+    val sysRed = iosRed()
+    val sysOrange = iosOrange()
     var directUsername by remember { mutableStateOf("") }
     var followUsername by remember { mutableStateOf("") }
 
@@ -621,13 +700,12 @@ private fun FriendsTabSection(
                             onOpenChallengeSetup(clean)
                         }
                     }
-                    .background(Color(0xFF0A84FF).copy(alpha = 0.28f), RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(0xFF0A84FF).copy(alpha = 0.75f), RoundedCornerShape(12.dp))
+                    .background(licModalActionBg(sysBlue), RoundedCornerShape(12.dp))
                     .padding(horizontal = 12.dp, vertical = 11.dp)
             ) {
                 Text(
                     text = "Challenge",
-                    color = primaryText,
+                    color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily
@@ -667,13 +745,12 @@ private fun FriendsTabSection(
                             followUsername = ""
                         }
                     }
-                    .background(Color(0xFF30D158).copy(alpha = 0.24f), RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(0xFF30D158).copy(alpha = 0.72f), RoundedCornerShape(12.dp))
+                    .background(licModalActionBg(sysGreen), RoundedCornerShape(12.dp))
                     .padding(horizontal = 12.dp, vertical = 11.dp)
             ) {
                 Text(
                     text = "Follow",
-                    color = primaryText,
+                    color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily
@@ -711,8 +788,8 @@ private fun FriendsTabSection(
                             onRefreshFriends()
                         }
                     }
-                    .background(uiChipBg(), RoundedCornerShape(10.dp))
-                    .border(1.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                    .background(licModalChipBg(), RoundedCornerShape(10.dp))
+                    .border(1.dp, licModalChipBorder(), RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Text(
@@ -740,8 +817,8 @@ private fun FriendsTabSection(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 friendsList.forEach { friend ->
                     val dotColor = when (friend.presenceRank()) {
-                        0 -> Color(0xFF30D158) // Online
-                        1 -> Color(0xFFFFD60A) // In Game
+                        0 -> sysGreen // Online
+                        1 -> sysOrange // In Game
                         else -> Color(0xFF8E8E93) // Offline
                     }
                     val ratingSummary = buildString {
@@ -755,8 +832,8 @@ private fun FriendsTabSection(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(uiChipBg(), RoundedCornerShape(14.dp))
-                            .border(1.dp, accentColor.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                            .background(licModalCardSurface(), RoundedCornerShape(14.dp))
+                            .border(1.dp, licModalChipBorder(), RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -791,13 +868,12 @@ private fun FriendsTabSection(
                                     settingsManager.playClickSound()
                                     onOpenChallengeSetup(friend.username)
                                 }
-                                .background(Color(0xFF30D158).copy(alpha = 0.24f), RoundedCornerShape(10.dp))
-                                .border(1.dp, Color(0xFF30D158).copy(alpha = 0.68f), RoundedCornerShape(10.dp))
+                                .background(licModalActionBg(sysBlue), RoundedCornerShape(10.dp))
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = "Challenge",
-                                color = primaryText,
+                                color = Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = fontFamily
@@ -810,12 +886,12 @@ private fun FriendsTabSection(
                                     settingsManager.playClickSound()
                                     onUnfollowFriend(friend.username)
                                 }
-                                .background(Color(0xFFF43F5E).copy(alpha = 0.18f), RoundedCornerShape(10.dp))
+                                .background(licModalActionBg(sysRed), RoundedCornerShape(10.dp))
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = "✕",
-                                color = primaryText,
+                                color = Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = fontFamily
@@ -848,7 +924,11 @@ private fun RoomCodeTabSection(
     onOpenWebSeatUrl: (String) -> Unit
 ) {
     val primaryText = uiPrimaryText()
-    val secondaryText = uiSecondaryText()
+    val secondaryText = iosGrayText()
+    val sysBlue = iosBlue()
+    val sysGreen = iosGreen()
+    val sysRed = iosRed()
+    val sysOrange = iosOrange()
     var tcIndex by remember { mutableIntStateOf(4) } // default 10+5
     var hostColor by remember { mutableStateOf("random") }
     var roomRated by remember { mutableStateOf(false) }
@@ -861,8 +941,8 @@ private fun RoomCodeTabSection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFFFD60A).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(0xFFFFD60A).copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .background(licModalChipBg(selected = true, accent = sysOrange), RoundedCornerShape(12.dp))
+                    .border(1.dp, sysOrange.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Text(
@@ -908,8 +988,8 @@ private fun RoomCodeTabSection(
                                 settingsManager.playClickSound()
                                 hostColor = key
                             }
-                            .background(if (active) Color(0xFF0A84FF).copy(alpha = 0.26f) else uiChipBg(), RoundedCornerShape(10.dp))
-                            .border(1.dp, if (active) Color(0xFF0A84FF) else Color.White.copy(alpha = 0.15f), RoundedCornerShape(10.dp))
+                            .background(licModalChipBg(selected = active, accent = sysBlue), RoundedCornerShape(10.dp))
+                            .border(1.dp, licModalChipBorder(selected = active, accent = sysBlue), RoundedCornerShape(10.dp))
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -932,8 +1012,8 @@ private fun RoomCodeTabSection(
                                 settingsManager.playClickSound()
                                 roomRated = isR
                             }
-                            .background(if (active) Color(0xFF30D158).copy(alpha = 0.24f) else uiChipBg(), RoundedCornerShape(10.dp))
-                            .border(1.dp, if (active) Color(0xFF30D158) else Color.White.copy(alpha = 0.15f), RoundedCornerShape(10.dp))
+                            .background(licModalChipBg(selected = active, accent = sysBlue), RoundedCornerShape(10.dp))
+                            .border(1.dp, licModalChipBorder(selected = active, accent = sysBlue), RoundedCornerShape(10.dp))
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -960,7 +1040,7 @@ private fun RoomCodeTabSection(
                         autoAccept = it
                         onHostedRoomAutoAcceptChanged(it)
                     },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF30D158))
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = sysGreen)
                 )
             }
 
@@ -972,14 +1052,13 @@ private fun RoomCodeTabSection(
                         settingsManager.playClickSound()
                         onCreateHostedRoom(preset.clockLimitSeconds, preset.clockIncrementSeconds, hostColor, roomRated, autoAccept)
                     }
-                    .background(Color(0xFF30D158).copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0xFF30D158).copy(alpha = 0.80f), RoundedCornerShape(14.dp))
+                    .background(licModalActionBg(sysGreen), RoundedCornerShape(14.dp))
                     .padding(vertical = 11.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Create Room (${preset.label})",
-                    color = primaryText,
+                    color = Color.White,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily
@@ -989,14 +1068,14 @@ private fun RoomCodeTabSection(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF30D158).copy(alpha = 0.12f), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0xFF30D158).copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .background(licModalCardSurface(), RoundedCornerShape(16.dp))
+                    .border(1.dp, sysGreen.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "Room Open — Waiting for Friend",
-                    color = Color(0xFF30D158),
+                    color = sysGreen,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily
@@ -1026,11 +1105,12 @@ private fun RoomCodeTabSection(
                                 copyToClipboard(context, "Chessera Room Code", hostedRoom.roomCode)
                                 copiedFeedback = "Room code copied!"
                             }
-                            .background(uiChipBg(), RoundedCornerShape(10.dp))
-                            .padding(vertical = 8.dp),
+                            .background(licModalChipBg(), RoundedCornerShape(10.dp))
+                            .border(1.dp, licModalChipBorder(), RoundedCornerShape(10.dp))
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Copy Code", color = primaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                        Text("Copy Code", color = primaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box(
                         modifier = Modifier
@@ -1042,12 +1122,11 @@ private fun RoomCodeTabSection(
                                     "Join my Chessera Lichess match (${hostedRoom.timeControlLabel()}): ${hostedRoom.roomCode}\n${hostedRoom.deepLinkUri}"
                                 )
                             }
-                            .background(Color(0xFF0A84FF).copy(alpha = 0.28f), RoundedCornerShape(10.dp))
-                            .border(1.dp, Color(0xFF0A84FF), RoundedCornerShape(10.dp))
-                            .padding(vertical = 8.dp),
+                            .background(licModalActionBg(sysBlue), RoundedCornerShape(10.dp))
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Share Link", color = primaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                        Text("Share Link", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box(
                         modifier = Modifier
@@ -1055,15 +1134,15 @@ private fun RoomCodeTabSection(
                                 settingsManager.playClickSound()
                                 onCloseHostedRoom()
                             }
-                            .background(Color(0xFFF43F5E).copy(alpha = 0.24f), RoundedCornerShape(10.dp))
+                            .background(licModalActionBg(sysRed), RoundedCornerShape(10.dp))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Close", color = primaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                        Text("Close", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
                     }
                 }
                 if (!copiedFeedback.isNullOrBlank()) {
-                    Text(copiedFeedback!!, color = Color(0xFF30D158), fontSize = 11.sp, fontFamily = fontFamily)
+                    Text(copiedFeedback!!, color = sysGreen, fontSize = 11.sp, fontFamily = fontFamily)
                 }
             }
         }
@@ -1090,11 +1169,10 @@ private fun RoomCodeTabSection(
                             onJoinRoomCode(joinInput.trim())
                         }
                     }
-                    .background(Color(0xFF0A84FF).copy(alpha = 0.28f), RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(0xFF0A84FF).copy(alpha = 0.78f), RoundedCornerShape(12.dp))
+                    .background(licModalActionBg(sysBlue), RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 11.dp)
             ) {
-                Text("Join Room", color = primaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                Text("Join Room", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
             }
         }
 
@@ -1119,14 +1197,14 @@ private fun RoomCodeTabSection(
                         settingsManager.playClickSound()
                         onCreateOpenWebLink(preset.clockLimitSeconds, preset.clockIncrementSeconds)
                     }
-                    .background(uiChipBg(), RoundedCornerShape(14.dp))
-                    .border(1.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
+                    .background(licModalChipBg(), RoundedCornerShape(14.dp))
+                    .border(1.dp, licModalChipBorder(), RoundedCornerShape(14.dp))
                     .padding(vertical = 11.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Create Open Web Link (${preset.label} Casual)",
-                    color = primaryText,
+                    color = sysBlue,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily
@@ -1136,8 +1214,8 @@ private fun RoomCodeTabSection(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(uiChipBg(), RoundedCornerShape(16.dp))
-                    .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                    .background(licModalCardSurface(), RoundedCornerShape(16.dp))
+                    .border(1.dp, licModalChipBorder(), RoundedCornerShape(16.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1168,12 +1246,11 @@ private fun RoomCodeTabSection(
                                 val oppLink = openChallengeResult.urlBlack.ifBlank { openChallengeResult.url }
                                 shareTextIntent(context, "Play me on Lichess: $oppLink")
                             }
-                            .background(Color(0xFF0A84FF).copy(alpha = 0.28f), RoundedCornerShape(10.dp))
-                            .border(1.dp, Color(0xFF0A84FF), RoundedCornerShape(10.dp))
-                            .padding(vertical = 9.dp),
+                            .background(licModalActionBg(sysBlue), RoundedCornerShape(10.dp))
+                            .padding(vertical = 9.dp, horizontal = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Share Opponent Link", color = primaryText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                        Text("Share Link", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box(
                         modifier = Modifier
@@ -1182,12 +1259,11 @@ private fun RoomCodeTabSection(
                                 settingsManager.playClickSound()
                                 onOpenWebSeatUrl(openChallengeResult.urlWhite.ifBlank { openChallengeResult.url })
                             }
-                            .background(Color(0xFF30D158).copy(alpha = 0.28f), RoundedCornerShape(10.dp))
-                            .border(1.dp, Color(0xFF30D158), RoundedCornerShape(10.dp))
-                            .padding(vertical = 9.dp),
+                            .background(licModalActionBg(sysGreen), RoundedCornerShape(10.dp))
+                            .padding(vertical = 9.dp, horizontal = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Join My Seat", color = primaryText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                        Text("Join My Seat", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Box(
@@ -1197,9 +1273,11 @@ private fun RoomCodeTabSection(
                             settingsManager.playClickSound()
                             onClearOpenWebLink()
                         }
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .background(licModalChipBg(), RoundedCornerShape(8.dp))
+                        .border(1.dp, licModalChipBorder(), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Text("Reset", color = secondaryText, fontSize = 11.sp, fontFamily = fontFamily)
+                    Text("Reset", color = sysRed, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = fontFamily)
                 }
             }
         }
@@ -1217,7 +1295,10 @@ fun ChallengeSetupDialog(
     onDismiss: () -> Unit
 ) {
     val primaryText = uiPrimaryText()
-    val secondaryText = uiSecondaryText()
+    val secondaryText = iosGrayText()
+    val sysBlue = iosBlue()
+    val sysGreen = iosGreen()
+    val useInvertedGlass = !LocalLowProcessorAmoledMode.current
     var tcIndex by remember { mutableIntStateOf(2) } // 5+3
     var sideColor by remember { mutableStateOf("random") }
     var rated by remember { mutableStateOf(false) }
@@ -1230,6 +1311,7 @@ fun ChallengeSetupDialog(
             .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
+        CompositionLocalProvider(LocalInvertedModalGlass provides useInvertedGlass) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1237,9 +1319,12 @@ fun ChallengeSetupDialog(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(26.dp),
                     cornerRadius = 26.dp,
-                    tintColor = accentColor,
-                    surfaceAlpha = 0.22f
+                    tintColor = sysBlue,
+                    surfaceAlpha = 0.22f,
+                    isDarkModal = true
                 )
+                .background(iosSheetBg(), RoundedCornerShape(26.dp))
+                .border(1.dp, iosHairlineBorder(), RoundedCornerShape(26.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1258,7 +1343,7 @@ fun ChallengeSetupDialog(
                 LiquidGlassSymbolCircleButton(
                     backdrop = backdrop,
                     symbolName = AppleSymbolView.SYM_CLOSE,
-                    tintColor = accentColor,
+                    tintColor = if (isNothingLightTheme()) Color(0xFF111114) else Color.White,
                     size = 32.dp,
                     onClick = {
                         settingsManager.playClickSound()
@@ -1289,8 +1374,8 @@ fun ChallengeSetupDialog(
                                 settingsManager.playClickSound()
                                 sideColor = key
                             }
-                            .background(if (active) Color(0xFF0A84FF).copy(alpha = 0.26f) else uiChipBg(), RoundedCornerShape(10.dp))
-                            .border(1.dp, if (active) Color(0xFF0A84FF) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                            .background(licModalChipBg(selected = active, accent = sysBlue), RoundedCornerShape(10.dp))
+                            .border(1.dp, licModalChipBorder(selected = active, accent = sysBlue), RoundedCornerShape(10.dp))
                             .padding(vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1309,8 +1394,8 @@ fun ChallengeSetupDialog(
                                 settingsManager.playClickSound()
                                 rated = rOpt
                             }
-                            .background(if (active) Color(0xFF30D158).copy(alpha = 0.24f) else uiChipBg(), RoundedCornerShape(10.dp))
-                            .border(1.dp, if (active) Color(0xFF30D158) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                            .background(licModalChipBg(selected = active, accent = sysBlue), RoundedCornerShape(10.dp))
+                            .border(1.dp, licModalChipBorder(selected = active, accent = sysBlue), RoundedCornerShape(10.dp))
                             .padding(vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1327,19 +1412,19 @@ fun ChallengeSetupDialog(
                         settingsManager.playClickSound()
                         onSendChallenge(targetUsername, chosen.clockLimitSeconds, chosen.clockIncrementSeconds, sideColor, rated)
                     }
-                    .background(Color(0xFF30D158).copy(alpha = 0.30f), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0xFF30D158), RoundedCornerShape(14.dp))
+                    .background(licModalActionBg(sysGreen), RoundedCornerShape(14.dp))
                     .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Send ${chosen.label} Challenge",
-                    color = primaryText,
+                    color = Color.White,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily
                 )
             }
+        }
         }
     }
 }
@@ -1354,7 +1439,9 @@ fun WaitingChallengeDialog(
     onCancelChallenge: () -> Unit
 ) {
     val primaryText = uiPrimaryText()
-    val secondaryText = uiSecondaryText()
+    val secondaryText = iosGrayText()
+    val sysRed = iosRed()
+    val useInvertedGlass = !LocalLowProcessorAmoledMode.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1363,6 +1450,7 @@ fun WaitingChallengeDialog(
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
+        CompositionLocalProvider(LocalInvertedModalGlass provides useInvertedGlass) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1370,9 +1458,12 @@ fun WaitingChallengeDialog(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(24.dp),
                     cornerRadius = 24.dp,
-                    tintColor = accentColor,
-                    surfaceAlpha = 0.22f
+                    tintColor = iosBlue(),
+                    surfaceAlpha = 0.22f,
+                    isDarkModal = true
                 )
+                .background(iosSheetBg(), RoundedCornerShape(24.dp))
+                .border(1.dp, iosHairlineBorder(), RoundedCornerShape(24.dp))
                 .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1399,13 +1490,13 @@ fun WaitingChallengeDialog(
                         settingsManager.playClickSound()
                         onCancelChallenge()
                     }
-                    .background(Color(0xFFF43F5E).copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0xFFF43F5E), RoundedCornerShape(14.dp))
+                    .background(licModalActionBg(sysRed), RoundedCornerShape(14.dp))
                     .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Cancel Challenge", color = primaryText, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                Text("Cancel Challenge", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
             }
+        }
         }
     }
 }
@@ -1421,7 +1512,11 @@ fun LiveIncomingLichessInviteBanner(
     modifier: Modifier = Modifier
 ) {
     val primaryText = uiPrimaryText()
-    val secondaryText = uiSecondaryText()
+    val secondaryText = iosGrayText()
+    val sysGreen = iosGreen()
+    val sysRed = iosRed()
+    val useInvertedGlass = !LocalLowProcessorAmoledMode.current
+    CompositionLocalProvider(LocalInvertedModalGlass provides useInvertedGlass) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1431,12 +1526,15 @@ fun LiveIncomingLichessInviteBanner(
                 backdrop = backdrop,
                 shape = RoundedCornerShape(22.dp),
                 cornerRadius = 22.dp,
-                tintColor = Color(0xFF30D158),
+                tintColor = iosBlue(),
                 surfaceAlpha = 0.28f,
                 blurRadius = 24.dp,
                 refractionHeight = 12.dp,
-                refractionAmount = 24.dp
+                refractionAmount = 24.dp,
+                isDarkModal = true
             )
+            .background(iosSheetBg(), RoundedCornerShape(22.dp))
+            .border(1.dp, iosHairlineBorder(), RoundedCornerShape(22.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1475,12 +1573,11 @@ fun LiveIncomingLichessInviteBanner(
                         settingsManager.playClickSound()
                         onDecline()
                     }
-                    .background(Color(0xFFF43F5E).copy(alpha = 0.26f), RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(0xFFF43F5E).copy(alpha = 0.72f), RoundedCornerShape(12.dp))
+                    .background(licModalActionBg(sysRed), RoundedCornerShape(12.dp))
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Decline", color = primaryText, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                Text("Decline", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
             }
             Box(
                 modifier = Modifier
@@ -1489,14 +1586,14 @@ fun LiveIncomingLichessInviteBanner(
                         settingsManager.playClickSound()
                         onAccept()
                     }
-                    .background(Color(0xFF30D158).copy(alpha = 0.30f), RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(0xFF30D158).copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                    .background(licModalActionBg(sysGreen), RoundedCornerShape(12.dp))
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Accept", color = primaryText, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                Text("Accept", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
             }
         }
+    }
     }
 }
 
@@ -1507,6 +1604,7 @@ private fun TimeControlChipStrip(
     fontFamily: FontFamily,
     accentColor: Color
 ) {
+    val sysBlue = iosBlue()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1519,12 +1617,12 @@ private fun TimeControlChipStrip(
                 modifier = Modifier
                     .liquidBouncyClick(pressedScale = 0.95f) { onSelectIndex(idx) }
                     .background(
-                        if (selected) Color(0xFF30D158).copy(alpha = 0.25f) else uiChipBg(),
+                        licModalChipBg(selected = selected, accent = sysBlue),
                         RoundedCornerShape(10.dp)
                     )
                     .border(
                         1.dp,
-                        if (selected) Color(0xFF30D158) else accentColor.copy(alpha = 0.20f),
+                        licModalChipBorder(selected = selected, accent = sysBlue),
                         RoundedCornerShape(10.dp)
                     )
                     .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1552,14 +1650,14 @@ private fun GlassInlineInput(
 ) {
     Box(
         modifier = modifier
-            .background(uiChipBg(), RoundedCornerShape(12.dp))
-            .border(1.dp, accentColor.copy(alpha = 0.26f), RoundedCornerShape(12.dp))
+            .background(iosGroupedCardBg(), RoundedCornerShape(12.dp))
+            .border(1.dp, iosHairlineBorder(), RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         if (value.isEmpty()) {
             Text(
                 text = placeholder,
-                color = uiSecondaryText().copy(alpha = 0.55f),
+                color = Color(0xFF8E8E93),
                 fontSize = 12.5.sp,
                 fontFamily = fontFamily,
                 maxLines = 1,
@@ -1609,7 +1707,8 @@ fun LichessOpponentInfoDialog(
     onDismiss: () -> Unit
 ) {
     val primaryText = uiPrimaryText()
-    val secondaryText = uiSecondaryText()
+    val secondaryText = iosGrayText()
+    val useInvertedGlass = !LocalLowProcessorAmoledMode.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1618,6 +1717,7 @@ fun LichessOpponentInfoDialog(
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
+        CompositionLocalProvider(LocalInvertedModalGlass provides useInvertedGlass) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1625,9 +1725,12 @@ fun LichessOpponentInfoDialog(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(24.dp),
                     cornerRadius = 24.dp,
-                    tintColor = accentColor,
-                    surfaceAlpha = 0.22f
+                    tintColor = iosBlue(),
+                    surfaceAlpha = 0.22f,
+                    isDarkModal = true
                 )
+                .background(iosSheetBg(), RoundedCornerShape(24.dp))
+                .border(1.dp, iosHairlineBorder(), RoundedCornerShape(24.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1646,7 +1749,7 @@ fun LichessOpponentInfoDialog(
                 LiquidGlassSymbolCircleButton(
                     backdrop = backdrop,
                     symbolName = AppleSymbolView.SYM_CLOSE,
-                    tintColor = accentColor,
+                    tintColor = if (isNothingLightTheme()) Color(0xFF111114) else Color.White,
                     size = 32.dp,
                     onClick = {
                         settingsManager.playClickSound()
@@ -1672,6 +1775,7 @@ fun LichessOpponentInfoDialog(
                     fontFamily = fontFamily
                 )
             }
+        }
         }
     }
 }

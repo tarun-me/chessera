@@ -138,7 +138,7 @@ public class SoundAndSettingsManager {
         pvpOppositePieces = prefs.getBoolean(KEY_PVP_OPPOSITE_PIECES, true);
         pvp3DAutoRotate = prefs.getBoolean(KEY_PVP_3D_AUTO_ROTATE, true);
         woodenPieces3D = prefs.getBoolean(KEY_3D_WOODEN_PIECES, true);
-        board3DRotationMode = prefs.getInt(KEY_3D_ROTATION_MODE, ROTATION_MODE_BACK_AND_FORTH);
+        board3DRotationMode = prefs.getInt(KEY_3D_ROTATION_MODE, ROTATION_MODE_FACE_TO_FACE);
         board3DLockCamera = prefs.getBoolean(KEY_3D_LOCK_CAMERA, false);
         aiDifficulty = prefs.getInt(KEY_AI_DIFFICULTY, 1);
         woodStyle = prefs.getInt(KEY_WOOD_STYLE, 0);
@@ -148,10 +148,10 @@ public class SoundAndSettingsManager {
         profileBannerPieceWhite = prefs.getBoolean(KEY_PROFILE_BANNER_PIECE_WHITE, true);
         profileBannerPieceStyle = prefs.getInt(KEY_PROFILE_BANNER_PIECE_STYLE, pieceStyle);
         appLogoSyncWithBanner = prefs.getBoolean(KEY_APP_LOGO_SYNC_BANNER, true);
-        appLogoBg = prefs.getInt(KEY_APP_LOGO_BG, profileBannerBg);
-        appLogoPiece = prefs.getInt(KEY_APP_LOGO_PIECE, profileBannerPiece);
-        appLogoPieceWhite = prefs.getBoolean(KEY_APP_LOGO_PIECE_WHITE, profileBannerPieceWhite);
-        appLogoPieceStyle = prefs.getInt(KEY_APP_LOGO_PIECE_STYLE, profileBannerPieceStyle);
+        appLogoBg = prefs.getInt(KEY_APP_LOGO_BG, resolveLogoBgForBoardStyle(woodStyle));
+        appLogoPiece = prefs.getInt(KEY_APP_LOGO_PIECE, 0);
+        appLogoPieceWhite = prefs.getBoolean(KEY_APP_LOGO_PIECE_WHITE, true);
+        appLogoPieceStyle = prefs.getInt(KEY_APP_LOGO_PIECE_STYLE, pieceStyle);
         uiAppearanceMode = prefs.getInt(KEY_UI_APPEARANCE_MODE, 0);
         appleFontStyle = prefs.getInt(KEY_APPLE_FONT_STYLE, 0);
         accentColorIndex = prefs.getInt(KEY_ACCENT_COLOR_INDEX, 0);
@@ -355,7 +355,7 @@ public class SoundAndSettingsManager {
 
     public void setBoard3DRotationMode(int mode) {
         if (mode < ROTATION_MODE_BACK_AND_FORTH || mode > ROTATION_MODE_FACE_TO_FACE) {
-            mode = ROTATION_MODE_BACK_AND_FORTH;
+            mode = ROTATION_MODE_FACE_TO_FACE;
         }
         this.board3DRotationMode = mode;
         prefs.edit().putInt(KEY_3D_ROTATION_MODE, this.board3DRotationMode).apply();
@@ -800,20 +800,34 @@ public class SoundAndSettingsManager {
         prefs.edit().putInt(KEY_APP_LOGO_PIECE_STYLE, this.appLogoPieceStyle).apply();
     }
 
+    public static int resolveLogoBgForBoardStyle(int boardStyle) {
+        switch (boardStyle) {
+            case ChessPieceVectorRenderer.BOARD_ROSEWOOD: return 3;       // Crimson
+            case ChessPieceVectorRenderer.BOARD_EBONY: return 2;          // Midnight
+            case ChessPieceVectorRenderer.BOARD_TOURNAMENT_GREEN: return 1; // Emerald
+            case ChessPieceVectorRenderer.BOARD_LICHESS_BROWN: return 5;  // Amber
+            case ChessPieceVectorRenderer.BOARD_OCEAN_BLUE: return 4;     // Ocean
+            case ChessPieceVectorRenderer.BOARD_EMERALD_MARBLE: return 6; // Marble
+            case ChessPieceVectorRenderer.BOARD_MIDNIGHT_SLATE: return 7; // Mono Slate
+            case ChessPieceVectorRenderer.BOARD_WALNUT:
+            default: return 0;                                            // Walnut
+        }
+    }
+
     public int getEffectiveAppLogoBg() {
-        return appLogoSyncWithBanner ? getProfileBannerBg() : getAppLogoBg();
+        return appLogoSyncWithBanner ? resolveLogoBgForBoardStyle(woodStyle) : getAppLogoBg();
     }
 
     public int getEffectiveAppLogoPiece() {
-        return appLogoSyncWithBanner ? getProfileBannerPiece() : getAppLogoPiece();
+        return getAppLogoPiece();
     }
 
     public boolean isEffectiveAppLogoPieceWhite() {
-        return appLogoSyncWithBanner ? isProfileBannerPieceWhite() : isAppLogoPieceWhite();
+        return isAppLogoPieceWhite();
     }
 
     public int getEffectiveAppLogoPieceStyle() {
-        return appLogoSyncWithBanner ? getProfileBannerPieceStyle() : getAppLogoPieceStyle();
+        return appLogoSyncWithBanner ? getPieceStyle() : getAppLogoPieceStyle();
     }
 
     public void release() {
@@ -1346,5 +1360,155 @@ public class SoundAndSettingsManager {
                 }
             }
         }
+    }
+
+    // =========================================================================
+    // SETTINGS EXPORT & IMPORT (OFFLINE JSON BACKUP)
+    // =========================================================================
+
+    public String exportSettingsToJson(LocalProfileManager profileManager) {
+        java.util.LinkedHashMap<String, Object> s = new java.util.LinkedHashMap<>();
+        s.put("soundEnabled", soundEnabled);
+        s.put("soundVolume", soundVolume);
+        s.put("vibrationEnabled", vibrationEnabled);
+        s.put("hapticIntensity", hapticIntensity);
+        s.put("showLegalMoves", showLegalMoves);
+        s.put("showCoordinates", showCoordinates);
+        s.put("aiDifficulty", aiDifficulty);
+        s.put("selectedEngineId", getSelectedEngineId());
+        s.put("woodStyle", woodStyle);
+        s.put("pieceStyle", pieceStyle);
+        s.put("autoSaveEnabled", autoSaveEnabled);
+        s.put("uiAppearanceMode", uiAppearanceMode);
+        s.put("appleFontStyle", appleFontStyle);
+        s.put("accentColorIndex", accentColorIndex);
+        s.put("lowProcessorAmoledMode", lowProcessorAmoledMode);
+        s.put("nothingLightMode", nothingLightMode);
+        s.put("reduceAnimations", reduceAnimations);
+        s.put("reduceGlassEffect", reduceGlassEffect);
+        s.put("pauseAmbientLighting", pauseAmbientLighting);
+        s.put("useBitChordTabTray", useBitChordTabTray);
+        s.put("minimalSwipeableTray", minimalSwipeableTray);
+        s.put("pvpOppositePieces", pvpOppositePieces);
+        s.put("pvp3DAutoRotate", pvp3DAutoRotate);
+        s.put("woodenPieces3D", woodenPieces3D);
+        s.put("board3DRotationMode", board3DRotationMode);
+        s.put("board3DLockCamera", board3DLockCamera);
+        s.put("profileBannerBg", getProfileBannerBg());
+        s.put("profileBannerPiece", getProfileBannerPiece());
+        s.put("profileBannerPieceWhite", profileBannerPieceWhite);
+        s.put("profileBannerPieceStyle", getProfileBannerPieceStyle());
+        s.put("appLogoSyncWithBoard", appLogoSyncWithBanner);
+        s.put("appLogoBg", getAppLogoBg());
+        s.put("appLogoPiece", getAppLogoPiece());
+        s.put("appLogoPieceWhite", appLogoPieceWhite);
+        s.put("appLogoPieceStyle", getAppLogoPieceStyle());
+
+        java.util.LinkedHashMap<String, Object> p = null;
+        if (profileManager != null) {
+            p = new java.util.LinkedHashMap<>();
+            LocalProfileManager.ProfileSnapshot snap = profileManager.getSnapshot();
+            p.put("displayName", snap.displayName);
+            p.put("accentColorArgb", snap.accentColorArgb);
+            p.put("preferredBoardMode", snap.preferredBoardMode);
+        }
+        return SettingsBackupCodec.encodeJson(s, p, System.currentTimeMillis());
+    }
+
+    public int importSettingsFromJson(String rawJson, LocalProfileManager profileManager) {
+        SettingsBackupCodec.ParsedBackup parsed = SettingsBackupCodec.decodeJson(rawJson);
+        java.util.Map<String, Object> s = parsed.settings;
+        SharedPreferences.Editor ed = prefs.edit();
+        int applied = 0;
+
+        Boolean b;
+        Integer n;
+        String str;
+
+        if ((b = readBool(s, "soundEnabled")) != null) { ed.putBoolean(KEY_SOUND_ENABLED, b); applied++; }
+        if ((n = readInt(s, "soundVolume")) != null) { ed.putInt(KEY_SOUND_VOLUME, clamp(n, 0, 100)); applied++; }
+        if ((b = readBool(s, "vibrationEnabled")) != null) { ed.putBoolean(KEY_VIBRATION_ENABLED, b); applied++; }
+        if ((n = readInt(s, "hapticIntensity")) != null) { ed.putInt(KEY_HAPTIC_INTENSITY, clamp(n, 10, 100)); applied++; }
+        if ((b = readBool(s, "showLegalMoves")) != null) { ed.putBoolean(KEY_SHOW_LEGAL_MOVES, b); applied++; }
+        if ((b = readBool(s, "showCoordinates")) != null) { ed.putBoolean(KEY_SHOW_COORDINATES, b); applied++; }
+        if ((n = readInt(s, "aiDifficulty")) != null) { ed.putInt(KEY_AI_DIFFICULTY, clamp(n, 1, DIFFICULTY_COUNT)); applied++; }
+        if ((str = readString(s, "selectedEngineId")) != null && !str.isEmpty()) {
+            EngineDownloader.EngineSpec spec = EngineDownloader.findEngineById(str);
+            if (spec != null && spec.id != null && spec.id.equals(str)) {
+                ed.putString(KEY_SELECTED_ENGINE_ID, str);
+                applied++;
+            }
+        }
+        if ((n = readInt(s, "woodStyle")) != null) { ed.putInt(KEY_WOOD_STYLE, clamp(n, 0, ChessPieceVectorRenderer.BOARD_STYLE_COUNT - 1)); applied++; }
+        if ((n = readInt(s, "pieceStyle")) != null) { ed.putInt(KEY_PIECE_STYLE, clamp(n, 0, ChessPieceVectorRenderer.PIECE_STYLE_COUNT - 1)); applied++; }
+        if ((b = readBool(s, "autoSaveEnabled")) != null) { ed.putBoolean(KEY_AUTO_SAVE_ENABLED, b); applied++; }
+        if ((n = readInt(s, "uiAppearanceMode")) != null) { ed.putInt(KEY_UI_APPEARANCE_MODE, clamp(n, 0, 2)); applied++; }
+        if ((n = readInt(s, "appleFontStyle")) != null) { ed.putInt(KEY_APPLE_FONT_STYLE, clamp(n, 0, 2)); applied++; }
+        if ((n = readInt(s, "accentColorIndex")) != null) { ed.putInt(KEY_ACCENT_COLOR_INDEX, clamp(n, 0, 3)); applied++; }
+        if ((b = readBool(s, "lowProcessorAmoledMode")) != null) { ed.putBoolean(KEY_LOW_PROCESSOR_AMOLED_MODE, b); applied++; }
+        if ((b = readBool(s, "nothingLightMode")) != null) { ed.putBoolean(KEY_NOTHING_LIGHT_MODE, b); applied++; }
+        if ((b = readBool(s, "reduceAnimations")) != null) { ed.putBoolean(KEY_REDUCE_ANIMATIONS, b); applied++; }
+        if ((b = readBool(s, "reduceGlassEffect")) != null) { ed.putBoolean(KEY_REDUCE_GLASS_EFFECT, b); applied++; }
+        if ((b = readBool(s, "pauseAmbientLighting")) != null) { ed.putBoolean(KEY_PAUSE_AMBIENT_LIGHTING, b); applied++; }
+        if ((b = readBool(s, "useBitChordTabTray")) != null) { ed.putBoolean(KEY_USE_BITCHORD_TAB_TRAY, b); applied++; }
+        if ((b = readBool(s, "minimalSwipeableTray")) != null) { ed.putBoolean(KEY_MINIMAL_SWIPEABLE_TRAY, b); applied++; }
+        if ((b = readBool(s, "pvpOppositePieces")) != null) { ed.putBoolean(KEY_PVP_OPPOSITE_PIECES, b); applied++; }
+        if ((b = readBool(s, "pvp3DAutoRotate")) != null) { ed.putBoolean(KEY_PVP_3D_AUTO_ROTATE, b); applied++; }
+        if ((b = readBool(s, "woodenPieces3D")) != null) { ed.putBoolean(KEY_3D_WOODEN_PIECES, b); applied++; }
+        if ((n = readInt(s, "board3DRotationMode")) != null) { ed.putInt(KEY_3D_ROTATION_MODE, clamp(n, ROTATION_MODE_BACK_AND_FORTH, ROTATION_MODE_FACE_TO_FACE)); applied++; }
+        if ((b = readBool(s, "board3DLockCamera")) != null) { ed.putBoolean(KEY_3D_LOCK_CAMERA, b); applied++; }
+        if ((n = readInt(s, "profileBannerBg")) != null) { ed.putInt(KEY_PROFILE_BANNER_BG, clamp(n, 0, 7)); applied++; }
+        if ((n = readInt(s, "profileBannerPiece")) != null) { ed.putInt(KEY_PROFILE_BANNER_PIECE, clamp(n, 0, 5)); applied++; }
+        if ((b = readBool(s, "profileBannerPieceWhite")) != null) { ed.putBoolean(KEY_PROFILE_BANNER_PIECE_WHITE, b); applied++; }
+        if ((n = readInt(s, "profileBannerPieceStyle")) != null) { ed.putInt(KEY_PROFILE_BANNER_PIECE_STYLE, clamp(n, 0, ChessPieceVectorRenderer.PIECE_STYLE_COUNT - 1)); applied++; }
+        Boolean syncLogo = readBool(s, "appLogoSyncWithBoard");
+        if (syncLogo == null) syncLogo = readBool(s, "appLogoSyncWithBanner");
+        if (syncLogo != null) { ed.putBoolean(KEY_APP_LOGO_SYNC_BANNER, syncLogo); applied++; }
+        if ((n = readInt(s, "appLogoBg")) != null) { ed.putInt(KEY_APP_LOGO_BG, clamp(n, 0, 7)); applied++; }
+        if ((n = readInt(s, "appLogoPiece")) != null) { ed.putInt(KEY_APP_LOGO_PIECE, clamp(n, 0, 5)); applied++; }
+        if ((b = readBool(s, "appLogoPieceWhite")) != null) { ed.putBoolean(KEY_APP_LOGO_PIECE_WHITE, b); applied++; }
+        if ((n = readInt(s, "appLogoPieceStyle")) != null) { ed.putInt(KEY_APP_LOGO_PIECE_STYLE, clamp(n, 0, ChessPieceVectorRenderer.PIECE_STYLE_COUNT - 1)); applied++; }
+
+        ed.commit();
+        loadSettings();
+
+        if (profileManager != null && parsed.localProfile != null) {
+            String pName = readString(parsed.localProfile, "displayName");
+            if (pName != null && !pName.trim().isEmpty()) {
+                profileManager.setDisplayName(pName);
+                applied++;
+            }
+            Integer pColor = readInt(parsed.localProfile, "accentColorArgb");
+            if (pColor != null) {
+                profileManager.setAccentColorArgb(pColor);
+                applied++;
+            }
+            String pMode = readString(parsed.localProfile, "preferredBoardMode");
+            if (pMode != null) {
+                profileManager.setPreferredBoardMode(pMode);
+                applied++;
+            }
+        }
+        return applied;
+    }
+
+    private static Boolean readBool(java.util.Map<String, Object> m, String key) {
+        Object v = m.get(key);
+        return (v instanceof Boolean) ? (Boolean) v : null;
+    }
+
+    private static Integer readInt(java.util.Map<String, Object> m, String key) {
+        Object v = m.get(key);
+        if (v instanceof Number) return ((Number) v).intValue();
+        return null;
+    }
+
+    private static String readString(java.util.Map<String, Object> m, String key) {
+        Object v = m.get(key);
+        return (v instanceof String) ? (String) v : null;
+    }
+
+    private static int clamp(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
     }
 }

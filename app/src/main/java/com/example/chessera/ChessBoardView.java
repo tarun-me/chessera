@@ -34,7 +34,7 @@ public class ChessBoardView extends View {
     private Paint framePaint, frameShadowLipPaint, frameBevelLightPaint, frameBevelDarkPaint;
     private Paint inlayGoldPaint, inlayGroovePaint, coordPaint, grainPaint;
     private Paint lightSquarePaint, darkSquarePaint, tileBevelLightPaint, tileBevelDarkPaint;
-    private Paint selectPaint, selectBorderPaint, lastMovePaint, dotPaint, captureRingPaint, checkPaint;
+    private Paint selectPaint, selectBorderPaint, lastMovePaint, lastMoveYouPaint, lastMoveOppPaint, dotPaint, captureRingPaint, checkPaint;
     private Paint pieceFillPaint, pieceStrokePaint, pieceShadowPaint, pedestalPaint, pedestalRimPaint;
     private Paint ripplePaint;
 
@@ -44,10 +44,12 @@ public class ChessBoardView extends View {
     // Separate Historical Review Preview Board (keeps live play state uncorrupted while scrubbing)
     private chessGame reviewPreviewGame = null;
 
-    // Chess.com-Style Destination Square Classification Badge & Post-Game Best-Move Hint Arrow
+    // Destination Square Classification Badge & Starting-Square Move Origin Marker ("YOU" / "OPP" / "W" / "B")
     private String activeBadgeSymbol = "";
     private String activeBadgeColorHex = "#81B64C";
-    private Paint badgeBgPaint, badgeRimPaint, badgeTextPaint;
+    private String activeMoveActorCode = "";
+    private final RectF actorBadgeRect = new RectF();
+    private Paint badgeBgPaint, badgeRimPaint, badgeTextPaint, originBurstPaint;
 
     // Post-Game Analysis Best-Move Arrow Coordinates (hidden during live mid-game play, shown in Post-Game Review)
     private boolean showBestMoveArrows = false;
@@ -169,9 +171,15 @@ public class ChessBoardView extends View {
         selectBorderPaint.setStrokeWidth(3.5f);
         selectBorderPaint.setColor(Color.parseColor("#FFFFE082"));
 
-        // Honey-Gold Highlight for Last Move
+        // Honey-Gold Highlight for Last Move + Distinct Blue/Amber Actor Tints
         lastMovePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         lastMovePaint.setColor(Color.parseColor("#52FFC107"));
+
+        lastMoveYouPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        lastMoveYouPaint.setColor(Color.parseColor("#3B0A84FF"));
+
+        lastMoveOppPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        lastMoveOppPaint.setColor(Color.parseColor("#44FF9F0A"));
 
         // 3D Brass/Gold Legal Move Orb
         dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -240,6 +248,11 @@ public class ChessBoardView extends View {
         badgeTextPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
         badgeTextPaint.setColor(Color.WHITE);
         badgeTextPaint.setShadowLayer(2.5f, 0f, 1.2f, Color.parseColor("#99000000"));
+
+        originBurstPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        originBurstPaint.setStyle(Paint.Style.STROKE);
+        originBurstPaint.setStrokeCap(Paint.Cap.ROUND);
+        originBurstPaint.setStrokeJoin(Paint.Join.ROUND);
     }
 
     @Override
@@ -426,9 +439,12 @@ public class ChessBoardView extends View {
                 canvas.drawLine(left + 1f, bottom - 1f, right - 1f, bottom - 1f, tileBevelDarkPaint);
                 canvas.drawLine(right - 1f, top + 1f, right - 1f, bottom - 1f, tileBevelDarkPaint);
 
-                // Last Move Warm Gold Highlight
+                // Last Move Highlight (Blue = You, Amber = Opponent, Gold = Local 2P)
                 if ((r == lastFromR && c == lastFromC) || (r == lastToR && c == lastToC)) {
-                    canvas.drawRect(left, top, right, bottom, lastMovePaint);
+                    Paint lmPaint = "YOU".equals(activeMoveActorCode)
+                            ? lastMoveYouPaint
+                            : ("OPP".equals(activeMoveActorCode) ? lastMoveOppPaint : lastMovePaint);
+                    canvas.drawRect(left, top, right, bottom, lmPaint);
                 }
 
                 // Selected Square Highlight
@@ -481,6 +497,11 @@ public class ChessBoardView extends View {
             }
         }
 
+        // 7B. Draw Starting-Square Departure Symbol (where the piece moved from)
+        if (lastFromR >= 0 && lastFromC >= 0 && activeMoveActorCode != null && !activeMoveActorCode.isEmpty()) {
+            drawOriginMoveSymbol(canvas);
+        }
+
         // 8. Draw 3D Legal Move Dots & Capture Rings (if enabled in Settings)
         if (reviewPreviewGame == null && (settingsManager == null || settingsManager.isShowLegalMoves())) {
             for (int[] target : legalTargets) {
@@ -528,7 +549,7 @@ public class ChessBoardView extends View {
             drawBestMoveArrow(canvas);
         }
 
-        // 11. Draw Chess.com-style Destination Square Badge in Top-Right Corner of (lastToR, lastToC)
+        // 11. Draw Move Rating Symbol Badge in Top-Right Corner of (lastToR, lastToC)
         if (lastToR >= 0 && lastToC >= 0 && activeBadgeSymbol != null && !activeBadgeSymbol.isEmpty()) {
             drawDestinationSquareBadge(canvas);
         }
@@ -556,9 +577,93 @@ public class ChessBoardView extends View {
         canvas.drawCircle(cx, cy, badgeRadius, badgeRimPaint);
 
         float textSize = activeBadgeSymbol.length() >= 2 ? badgeRadius * 0.96f : badgeRadius * 1.12f;
+        badgeTextPaint.setColor(Color.WHITE);
         badgeTextPaint.setTextSize(textSize);
         float textY = cy - ((badgeTextPaint.descent() + badgeTextPaint.ascent()) / 2f);
         canvas.drawText(activeBadgeSymbol, cx, textY, badgeTextPaint);
+    }
+
+    /**
+     * Draws a crisp departure burst symbol (inspired by 💢) on the starting square (lastFromR, lastFromC)
+     * so the player immediately sees both where the piece moved from and whether You or Opponent made the move.
+     */
+    private void drawOriginMoveSymbol(Canvas canvas) {
+        if (activeMoveActorCode == null || activeMoveActorCode.isEmpty()) return;
+        boolean flipped = isBoardFlippedForBlack();
+        float cx = gridLeft + (toDisplayIndex(lastFromC, flipped) + 0.5f) * squareSize;
+        float cy = gridTop + (toDisplayIndex(lastFromR, flipped) + 0.5f) * squareSize;
+
+        String label;
+        int mainColor;
+        int fgColor = Color.WHITE;
+        int rimColor = Color.WHITE;
+        float pillW;
+        if ("YOU".equals(activeMoveActorCode)) {
+            label = "YOU";
+            mainColor = Color.parseColor("#0A84FF");
+            pillW = squareSize * 0.42f;
+        } else if ("OPP".equals(activeMoveActorCode)) {
+            label = "OPP";
+            mainColor = Color.parseColor("#FF5E1A");
+            pillW = squareSize * 0.42f;
+        } else if ("W".equals(activeMoveActorCode)) {
+            label = "W";
+            mainColor = Color.parseColor("#F2F2F7");
+            fgColor = Color.parseColor("#1C1C1E");
+            rimColor = Color.parseColor("#3A3A3C");
+            pillW = squareSize * 0.28f;
+        } else if ("B".equals(activeMoveActorCode)) {
+            label = "B";
+            mainColor = Color.parseColor("#242429");
+            pillW = squareSize * 0.28f;
+        } else {
+            return;
+        }
+
+        // 4 curved radial burst ticks around the starting square center (💢 motif)
+        float innerR = squareSize * 0.22f;
+        float outerR = squareSize * 0.34f;
+        float curveBend = squareSize * 0.055f;
+        float burstStroke = Math.max(2.6f, squareSize * 0.044f);
+
+        for (int pass = 0; pass < 2; pass++) {
+            originBurstPaint.setColor(pass == 0 ? Color.argb(170, 0, 0, 0) : mainColor);
+            originBurstPaint.setStrokeWidth(pass == 0 ? (burstStroke + 2.4f) : burstStroke);
+            for (int q = 0; q < 4; q++) {
+                float sx = (q == 0 || q == 3) ? 1f : -1f;
+                float sy = (q == 0 || q == 1) ? -1f : 1f;
+                float startX = cx + sx * (innerR * 0.55f);
+                float startY = cy + sy * outerR;
+                float ctrlX = cx + sx * (innerR * 0.85f - curveBend);
+                float ctrlY = cy + sy * (innerR * 0.85f - curveBend);
+                float endX = cx + sx * outerR;
+                float endY = cy + sy * (innerR * 0.55f);
+
+                Path arc = new Path();
+                arc.moveTo(startX, startY);
+                arc.quadTo(ctrlX, ctrlY, endX, endY);
+                canvas.drawPath(arc, originBurstPaint);
+            }
+        }
+
+        // Compact center pill identifying who moved from this square
+        float pillH = squareSize * 0.21f;
+        actorBadgeRect.set(cx - pillW * 0.5f, cy - pillH * 0.5f, cx + pillW * 0.5f, cy + pillH * 0.5f);
+        float cornerR = pillH * 0.5f;
+
+        badgeBgPaint.setColor(mainColor);
+        badgeRimPaint.setColor(rimColor);
+        badgeRimPaint.setStrokeWidth(Math.max(1.5f, squareSize * 0.016f));
+        canvas.drawRoundRect(actorBadgeRect, cornerR, cornerR, badgeBgPaint);
+        canvas.drawRoundRect(actorBadgeRect, cornerR, cornerR, badgeRimPaint);
+        badgeRimPaint.setColor(Color.WHITE);
+        badgeRimPaint.setStrokeWidth(2.4f);
+
+        badgeTextPaint.setColor(fgColor);
+        badgeTextPaint.setTextSize(pillH * 0.58f);
+        float textY = actorBadgeRect.centerY() - ((badgeTextPaint.descent() + badgeTextPaint.ascent()) / 2f);
+        canvas.drawText(label, actorBadgeRect.centerX(), textY, badgeTextPaint);
+        badgeTextPaint.setColor(Color.WHITE);
     }
 
     private void drawBestMoveArrow(Canvas canvas) {
@@ -705,9 +810,14 @@ public class ChessBoardView extends View {
                 flatFill.setColor(isLight ? lightSqColor : darkSqColor);
                 canvas.drawRect(left, top, right, bottom, flatFill);
 
-                // Minimalist Last Move Tint
+                // Minimalist Last Move Tint (Blue = You, Amber = Opponent)
                 if ((r == lastFromR && c == lastFromC) || (r == lastToR && c == lastToC)) {
-                    flatFill.setColor(Color.parseColor(isLightNothing ? "#24D71921" : "#26FFFFFF"));
+                    String tintHex = "YOU".equals(activeMoveActorCode)
+                            ? (isLightNothing ? "#240A84FF" : "#340A84FF")
+                            : ("OPP".equals(activeMoveActorCode)
+                                    ? (isLightNothing ? "#26FF9F0A" : "#34FF9F0A")
+                                    : (isLightNothing ? "#24D71921" : "#26FFFFFF"));
+                    flatFill.setColor(Color.parseColor(tintHex));
                     canvas.drawRect(left, top, right, bottom, flatFill);
                 }
 
@@ -751,6 +861,11 @@ public class ChessBoardView extends View {
             }
         }
 
+        // Starting-Square Departure Symbol (where piece moved from)
+        if (lastFromR >= 0 && lastFromC >= 0 && activeMoveActorCode != null && !activeMoveActorCode.isEmpty()) {
+            drawOriginMoveSymbol(canvas);
+        }
+
         // Minimal Legal Move Dots (Flat Monochrome + Nothing Red Capture Ring)
         if (reviewPreviewGame == null && (settingsManager == null || settingsManager.isShowLegalMoves())) {
             for (int[] target : legalTargets) {
@@ -772,7 +887,7 @@ public class ChessBoardView extends View {
             drawBestMoveArrow(canvas);
         }
 
-        // Destination Square Badge
+        // Destination Square Rating Badge
         if (lastToR >= 0 && lastToC >= 0 && activeBadgeSymbol != null && !activeBadgeSymbol.isEmpty()) {
             drawDestinationSquareBadge(canvas);
         }
@@ -1086,6 +1201,7 @@ public class ChessBoardView extends View {
             bestToC = -1;
             activeBadgeSymbol = "";
             activeBadgeColorHex = "#81B64C";
+            activeMoveActorCode = "";
             invalidate();
             return;
         }
@@ -1105,6 +1221,7 @@ public class ChessBoardView extends View {
 
         activeBadgeSymbol = record.badgeSymbol != null ? record.badgeSymbol : "";
         activeBadgeColorHex = record.badgeColorHex != null ? record.badgeColorHex : "#81B64C";
+        activeMoveActorCode = (game != null) ? game.resolveMoveActorCode(record) : "";
 
         String bestUci = (showBestMoveArrows && record.shouldShowBestMoveArrow()) ? record.bestMoveUci : null;
         if (bestUci != null && bestUci.length() >= 4) {
@@ -1168,6 +1285,7 @@ public class ChessBoardView extends View {
 
         activeBadgeSymbol = badgeSymbol != null ? badgeSymbol : "";
         activeBadgeColorHex = badgeColorHex != null ? badgeColorHex : "#81B64C";
+        activeMoveActorCode = "";
 
         if (bestUci != null && bestUci.length() >= 4) {
             bestFromC = bestUci.charAt(0) - 'a';

@@ -2,6 +2,8 @@ package com.example.chessera
 
 import android.graphics.Bitmap
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Paint as AndroidPaint
@@ -267,6 +269,8 @@ class ComposeUiController(
     var activeMoveSummary by mutableStateOf("Starting Position")
     var activeMoveBadgeSymbol by mutableStateOf("")
     var activeMoveBadgeColorHex by mutableStateOf("#81B64C")
+    var lastMoveActorTag by mutableStateOf("")
+    var lastMoveDisplayText by mutableStateOf("")
 
     // Sequential Background Stockfish Game Analysis & Accuracy % State
     var isAnalyzingGame by mutableStateOf(false)
@@ -304,6 +308,7 @@ class ComposeUiController(
     var showOnlineMultiplayerModal by mutableStateOf(false)
     var multiplayerInitialTab by mutableIntStateOf(0)
     var showAccountAuthModal by mutableStateOf(false)
+    var activeAchievementToast by mutableStateOf<AchievementToastBanner?>(null)
 
     // Friends, Direct Invites & Room Code Multiplayer State
     var lichessFriendsList by mutableStateOf<List<LichessFriendManager.FriendEntry>>(emptyList())
@@ -470,6 +475,7 @@ fun ChesseraLiquidGlassApp(
     val authContext = LocalContext.current
     var showProfileBannerModal by remember { mutableStateOf(false) }
     var showAppLogoModal by remember { mutableStateOf(false) }
+    var selectedAchievementMedal by remember { mutableStateOf<AchievementMedalProgress?>(null) }
     var pendingAppUpdateRelease by remember { mutableStateOf<ChesseraReleaseUpdate?>(null) }
     var showOpeningAnimation by remember {
         val playNow = !hasPlayedColdStartIntro
@@ -501,10 +507,10 @@ fun ChesseraLiquidGlassApp(
     var appLogoCustomPiece by remember(trigger) { mutableIntStateOf(settingsManager.appLogoPiece) }
     var appLogoCustomPieceWhite by remember(trigger) { mutableStateOf(settingsManager.isAppLogoPieceWhite) }
     var appLogoCustomPieceStyle by remember(trigger) { mutableIntStateOf(settingsManager.appLogoPieceStyle) }
-    val effectiveLogoBg = if (appLogoSyncBanner) profileBannerBg else appLogoCustomBg
-    val effectiveLogoPiece = if (appLogoSyncBanner) profileBannerPiece else appLogoCustomPiece
-    val effectiveLogoPieceWhite = if (appLogoSyncBanner) profileBannerPieceWhite else appLogoCustomPieceWhite
-    val effectiveLogoPieceStyle = if (appLogoSyncBanner) profileBannerPieceStyle else appLogoCustomPieceStyle
+    val effectiveLogoBg = if (appLogoSyncBanner) SoundAndSettingsManager.resolveLogoBgForBoardStyle(woodStyle) else appLogoCustomBg
+    val effectiveLogoPiece = appLogoCustomPiece
+    val effectiveLogoPieceWhite = appLogoCustomPieceWhite
+    val effectiveLogoPieceStyle = if (appLogoSyncBanner) pieceStyle else appLogoCustomPieceStyle
     var aiDifficulty by remember(trigger) { mutableIntStateOf(settingsManager.aiDifficulty) }
     var selectedEngineId by remember(trigger, controller.engineCatalogVersion) {
         mutableStateOf(settingsManager.selectedEngineId)
@@ -519,7 +525,8 @@ fun ChesseraLiquidGlassApp(
         controller.showBoard3DDownloadSheet ||
         controller.pendingPromotion != null ||
         controller.gameOverMessage != null ||
-        activeAnalysisRecords != null
+        activeAnalysisRecords != null ||
+        selectedAchievementMedal != null
 
     LaunchedEffect(showOpeningAnimation) {
         if (!showOpeningAnimation && !hasCheckedStartupUpdateSession) {
@@ -946,6 +953,11 @@ fun ChesseraLiquidGlassApp(
                 controller.gameOverMessage = null
                 true
             }
+            selectedAchievementMedal != null -> {
+                settingsManager.playClickSound()
+                selectedAchievementMedal = null
+                true
+            }
             controller.showOnlineMultiplayerModal && !controller.isPlayingGame -> {
                 settingsManager.playClickSound()
                 controller.onCancelLichessSearch()
@@ -998,17 +1010,14 @@ fun ChesseraLiquidGlassApp(
                 true
             }
             selectedTrayTab == 3 && activeSettingsCard != null -> {
-                settingsManager.playClickSound()
                 animateToNavState(HomeNavState(3, null, false))
                 true
             }
             selectedTrayTab == 2 && (showPreferredSetupInProfile || showManageProfileInProfile) -> {
-                settingsManager.playClickSound()
                 animateToNavState(HomeNavState(2, null, false, false))
                 true
             }
             selectedTrayTab != 0 -> {
-                settingsManager.playClickSound()
                 animateToNavState(HomeNavState(0, null, false))
                 true
             }
@@ -1196,7 +1205,6 @@ fun ChesseraLiquidGlassApp(
                         controller.onOpenPreviousGameReviewOnBoard()
                     },
                     onClearHistory = {
-                        settingsManager.playClickSound()
                         settingsManager.clearMatchHistory()
                         controller.onClearLocalHistory()
                         controller.refreshTrigger++
@@ -1232,7 +1240,6 @@ fun ChesseraLiquidGlassApp(
                     lichessStatusMessage = controller.lichessAuthStatusMessage,
                     isAuthBusy = controller.isLichessAuthBusy,
                     onOpenManageProfile = {
-                        settingsManager.playClickSound()
                         animateToNavState(HomeNavState(2, null, profilePreferred = false, profileManage = true))
                     },
                     onShowManageProfileChanged = { show ->
@@ -1275,7 +1282,8 @@ fun ChesseraLiquidGlassApp(
                         aiDifficulty = it
                         settingsManager.aiDifficulty = it
                     },
-                    onQuickStartMatch = { controller.onStartMode("standard") }
+                    onQuickStartMatch = { controller.onStartMode("standard") },
+                    onSelectAchievementMedal = { medal -> selectedAchievementMedal = medal }
                 )
 
                 3 -> SettingsTabContent(
@@ -1283,6 +1291,7 @@ fun ChesseraLiquidGlassApp(
                     settingsManager = settingsManager,
                     accentColor = accentColor,
                     fontFamily = fontFamily,
+                    trigger = trigger,
                     activeSettingsCard = nav.settingsCard,
                     onActiveSettingsCardChanged = { cardId ->
                         animateToNavState(HomeNavState(3, cardId, false))
@@ -1402,6 +1411,13 @@ fun ChesseraLiquidGlassApp(
                     },
                     onUpdateAvailableFound = { release ->
                         pendingAppUpdateRelease = release
+                    },
+                    onSettingsImported = {
+                        controller.localProfileSnapshot = LocalProfileManager(chessBoardView.context).getSnapshot()
+                        chessBoardView.invalidate()
+                        chessBoard3DView.setWoodenPieces(settingsManager.isWoodenPieces3D)
+                        chessBoard3DView.setCameraLocked(settingsManager.isBoard3DLockCamera)
+                        controller.refreshTrigger++
                     }
                 )
             }
@@ -1874,7 +1890,6 @@ fun ChesseraLiquidGlassApp(
                                         onHoverTick = { settingsManager.vibrate(12) },
                                         onTabCommittedOnRelease = { committedTabIdx, isQuickTap ->
                                             if (displaySelectedTab != committedTabIdx) {
-                                                settingsManager.playClickSound()
                                                 val target = HomeNavState(committedTabIdx, null, false)
                                                 if (isQuickTap) {
                                                     switchNavStateImmediate(target)
@@ -2049,7 +2064,6 @@ fun ChesseraLiquidGlassApp(
                         }
                     val onCommitTab: (Int, Boolean) -> Unit = { committedTabIdx, isQuickTap ->
                         if (displaySelectedTab != committedTabIdx) {
-                            settingsManager.playClickSound()
                             val target = HomeNavState(committedTabIdx, null, false)
                             if (isQuickTap) {
                                 switchNavStateImmediate(target)
@@ -2656,12 +2670,8 @@ fun ChesseraLiquidGlassApp(
                         settingsManager.isAppLogoSyncWithBanner = synced
                         if (!synced) {
                             appLogoCustomBg = effectiveLogoBg
-                            appLogoCustomPiece = effectiveLogoPiece
-                            appLogoCustomPieceWhite = effectiveLogoPieceWhite
                             appLogoCustomPieceStyle = effectiveLogoPieceStyle
                             settingsManager.appLogoBg = appLogoCustomBg
-                            settingsManager.appLogoPiece = appLogoCustomPiece
-                            settingsManager.isAppLogoPieceWhite = appLogoCustomPieceWhite
                             settingsManager.appLogoPieceStyle = appLogoCustomPieceStyle
                         }
                     },
@@ -2712,6 +2722,28 @@ fun ChesseraLiquidGlassApp(
                     }
                 )
             }
+
+            selectedAchievementMedal?.let { medal ->
+                AchievementMedalDetailDialog(
+                    backdrop = chromeBackdrop,
+                    medal = medal,
+                    accentColor = accentColor,
+                    fontFamily = fontFamily,
+                    onDismiss = {
+                        settingsManager.playClickSound()
+                        selectedAchievementMedal = null
+                    }
+                )
+            }
+
+            AchievementUnlockBannerOverlay(
+                backdrop = chromeBackdrop,
+                toast = controller.activeAchievementToast,
+                accentColor = accentColor,
+                fontFamily = fontFamily,
+                onDismiss = { controller.activeAchievementToast = null },
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
 
             if (showOpeningAnimation) {
                 ChesseraOpeningAnimationOverlay(
@@ -3504,7 +3536,9 @@ fun PlayTabContent(
 
     LiquidSectionLabel(text = "PLAY CHESS", fontFamily = fontFamily)
 
-    // Full-Width Online Multiplayer "Play with Friends (Room Code)" Card
+    // Full-Width Online Multiplayer "Play on Lichess" Card (iPhone System Colors)
+    val lichessCardBlue = iosBlue()
+    val lichessCardGreen = iosGreen()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -3513,7 +3547,7 @@ fun PlayTabContent(
                 backdrop = backdrop,
                 shape = RoundedCornerShape(24.dp),
                 cornerRadius = 24.dp,
-                tintColor = Color(0xFF30D158),
+                tintColor = lichessCardBlue,
                 surfaceAlpha = 0.16f,
                 blurRadius = 22.dp,
                 refractionHeight = 10.dp,
@@ -3525,11 +3559,14 @@ fun PlayTabContent(
         Box(
             modifier = Modifier
                 .size(46.dp)
-                .background(Color(0xFF30D158).copy(alpha = 0.22f), RoundedCornerShape(14.dp))
-                .border(1.dp, Color(0xFF30D158).copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                .background(lichessCardGreen, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
-            AndroidSymbolIcon(symbolName = AppleSymbolView.SYM_PERSONS, size = 23.dp, iconColor = uiIconColorInt())
+            AndroidSymbolIcon(
+                symbolName = AppleSymbolView.SYM_PERSONS,
+                size = 23.dp,
+                iconColor = android.graphics.Color.WHITE
+            )
         }
 
         Spacer(modifier = Modifier.width(12.dp))
@@ -3552,19 +3589,20 @@ fun PlayTabContent(
             ) {
                 Row(
                     modifier = Modifier
-                        .background(Color(0xFF30D158).copy(alpha = 0.22f), RoundedCornerShape(50.dp))
+                        .background(iosControlBg(), RoundedCornerShape(50.dp))
+                        .border(0.8.dp, iosHairlineBorder(), RoundedCornerShape(50.dp))
                         .padding(horizontal = 7.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(5.dp)
-                            .background(Color(0xFF30D158), CircleShape)
+                            .size(5.5.dp)
+                            .background(lichessCardGreen, CircleShape)
                     )
                     Text(
                         text = "LICHESS",
-                        color = Color(0xFF30D158),
+                        color = lichessCardGreen,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = fontFamily,
@@ -3587,7 +3625,7 @@ fun PlayTabContent(
 
         Box(
             modifier = Modifier
-                .background(Color(0xFF30D158), RoundedCornerShape(50.dp))
+                .background(lichessCardBlue, RoundedCornerShape(50.dp))
                 .padding(horizontal = 11.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -3757,6 +3795,43 @@ fun HistoryTabContent(
 ) {
     val historyList = remember(trigger) { settingsManager.matchHistoryList }
     val hasPrevGameAnalysis = remember(trigger) { settingsManager.hasLastGameAnalysisLog() }
+    val reduceMotion = LocalReduceAnimations.current
+    val scope = rememberCoroutineScope()
+    var isClearingHistory by remember { mutableStateOf(false) }
+    val clearAnim = remember { Animatable(0f) }
+    val emptyAppearAnim = remember { Animatable(1f) }
+    val clearParticles = remember {
+        List(28) { i ->
+            val fx = ((i * 37 + 19) % 100) / 100f
+            val fy = ((i * 53 + 11) % 100) / 100f
+            val delay = ((i * 17) % 35) / 100f
+            val speedY = 0.22f + ((i * 29) % 30) / 100f
+            val driftX = (((i * 41) % 24) - 12) / 100f
+            val rDp = 1.8f + ((i * 13) % 3) * 0.9f
+            floatArrayOf(fx, fy, delay, speedY, driftX, rDp)
+        }
+    }
+
+    val startClearAnimation: () -> Unit = {
+        if (!isClearingHistory && (localHistoryGames.isNotEmpty() || historyList.isNotEmpty())) {
+            settingsManager.playClickSound()
+            settingsManager.vibrate(14)
+            isClearingHistory = true
+            scope.launch {
+                clearAnim.snapTo(0f)
+                val clearMs = if (reduceMotion) 140 else 420
+                clearAnim.animateTo(1f, tween(durationMillis = clearMs, easing = FastOutSlowInEasing))
+                emptyAppearAnim.snapTo(0f)
+                onClearHistory()
+                isClearingHistory = false
+                clearAnim.snapTo(0f)
+                emptyAppearAnim.animateTo(
+                    1f,
+                    tween(durationMillis = if (reduceMotion) 120 else 280, easing = FastOutSlowInEasing)
+                )
+            }
+        }
+    }
 
     if (settingsManager.hasSavedGame()) {
         LiquidSectionLabel(text = "CURRENT SAVED MATCH", fontFamily = fontFamily)
@@ -3773,7 +3848,13 @@ fun HistoryTabContent(
     }
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val p = clearAnim.value
+                alpha = (1f - p * 1.4f).coerceIn(0f, 1f)
+                translationY = -p * 10f
+            },
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -3782,7 +3863,9 @@ fun HistoryTabContent(
         if (localHistoryGames.isNotEmpty() || historyList.isNotEmpty()) {
             Box(
                 modifier = Modifier
-                    .liquidBouncyClick(onClick = onClearHistory)
+                    .liquidBouncyClick(pressedScale = if (isClearingHistory) 1f else 0.94f) {
+                        startClearAnimation()
+                    }
                     .ios26LiquidGlass(
                         backdrop = backdrop,
                         shape = RoundedCornerShape(50.dp),
@@ -3792,7 +3875,13 @@ fun HistoryTabContent(
                     )
                     .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
-                Text("Clear All", color = uiPrimaryText(), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                Text(
+                    text = if (isClearingHistory) "Clearing..." else "Clear All",
+                    color = uiPrimaryText(),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = fontFamily
+                )
             }
         }
     }
@@ -3802,6 +3891,13 @@ fun HistoryTabContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp)
+                .graphicsLayer {
+                    val e = emptyAppearAnim.value
+                    alpha = e
+                    val s = 0.94f + 0.06f * e
+                    scaleX = s
+                    scaleY = s
+                }
                 .ios26LiquidGlass(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(24.dp),
@@ -3831,184 +3927,243 @@ fun HistoryTabContent(
             )
         }
     } else {
-        if (localHistoryGames.isNotEmpty()) {
-            val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
-            localHistoryGames.forEach { rec ->
-                val modeBadge = when (rec.mode) {
-                    LocalProfileManager.MODE_LICHESS -> "LICHESS"
-                    LocalProfileManager.MODE_PASS_AND_PLAY -> "PASS & PLAY"
-                    LocalProfileManager.MODE_FREESTYLE -> "FREESTYLE"
-                    else -> "VS STOCKFISH"
-                }
-                val dateLabel = remember(rec.timestamp) { dateFmt.format(Date(rec.timestamp)) }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                        .liquidBouncyClick { onLoadLocalHistoryGame(rec.id) }
-                        .ios26LiquidGlass(
-                            backdrop = backdrop,
-                            shape = RoundedCornerShape(22.dp),
-                            cornerRadius = 22.dp,
-                            tintColor = if (rec.mode == LocalProfileManager.MODE_LICHESS) Color(0xFF30D158) else accentColor,
-                            surfaceAlpha = 0.16f
-                        )
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .ios26LiquidGlass(
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                var cardIdx = 0
+                if (localHistoryGames.isNotEmpty()) {
+                    val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+                    localHistoryGames.forEach { rec ->
+                        val animOrder = cardIdx++
+                        val modeBadge = when (rec.mode) {
+                            LocalProfileManager.MODE_LICHESS -> "LICHESS"
+                            LocalProfileManager.MODE_PASS_AND_PLAY -> "PASS & PLAY"
+                            LocalProfileManager.MODE_FREESTYLE -> "FREESTYLE"
+                            else -> "VS STOCKFISH"
+                        }
+                        val dateLabel = remember(rec.timestamp) { dateFmt.format(Date(rec.timestamp)) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp)
+                                .graphicsLayer {
+                                    val p = clearAnim.value
+                                    val delayFrac = (animOrder.coerceAtMost(5)) * 0.075f
+                                    val span = (1f - delayFrac).coerceAtLeast(0.35f)
+                                    val localT = ((p - delayFrac) / span).coerceIn(0f, 1f)
+                                    val eased = localT * (2f - localT)
+                                    alpha = 1f - eased
+                                    translationX = eased * (if (animOrder % 2 == 0) 64f else 48f)
+                                    translationY = -eased * 22f
+                                    scaleX = 1f - 0.08f * eased
+                                    scaleY = 1f - 0.12f * eased
+                                }
+                                .liquidBouncyClick {
+                                    if (!isClearingHistory) onLoadLocalHistoryGame(rec.id)
+                                }
+                                .ios26LiquidGlass(
+                                    backdrop = backdrop,
+                                    shape = RoundedCornerShape(22.dp),
+                                    cornerRadius = 22.dp,
+                                    tintColor = if (rec.mode == LocalProfileManager.MODE_LICHESS) Color(0xFF30D158) else accentColor,
+                                    surfaceAlpha = 0.16f
+                                )
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .ios26LiquidGlass(
+                                        backdrop = backdrop,
+                                        shape = RoundedCornerShape(14.dp),
+                                        cornerRadius = 14.dp,
+                                        tintColor = accentColor,
+                                        surfaceAlpha = 0.24f
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = rec.result,
+                                    color = uiPrimaryText(),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFamily = fontFamily
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${rec.whiteName} vs ${rec.blackName}",
+                                    color = uiPrimaryText(),
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = fontFamily,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "$modeBadge  •  ${rec.moveCount} plies  •  $dateLabel",
+                                    color = uiSecondaryText(),
+                                    fontSize = 11.5.sp,
+                                    fontFamily = fontFamily,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Tap to load & analyze with Stockfish",
+                                    color = Color(0xFF30D158),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = fontFamily
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            LiquidGlassSymbolCircleButton(
                                 backdrop = backdrop,
-                                shape = RoundedCornerShape(14.dp),
-                                cornerRadius = 14.dp,
-                                tintColor = accentColor,
-                                surfaceAlpha = 0.24f
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = rec.result,
-                            color = uiPrimaryText(),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = fontFamily
-                        )
+                                symbolName = AppleSymbolView.SYM_CLOSE,
+                                tintColor = Color(0xFFF43F5E),
+                                size = 30.dp,
+                                enabled = !isClearingHistory,
+                                onClick = { onDeleteLocalHistoryGame(rec.id) }
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${rec.whiteName} vs ${rec.blackName}",
-                            color = uiPrimaryText(),
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = fontFamily,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = "$modeBadge  •  ${rec.moveCount} plies  •  $dateLabel",
-                            color = uiSecondaryText(),
-                            fontSize = 11.5.sp,
-                            fontFamily = fontFamily,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Tap to load & analyze with Stockfish",
-                            color = Color(0xFF30D158),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = fontFamily
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    LiquidGlassSymbolCircleButton(
-                        backdrop = backdrop,
-                        symbolName = AppleSymbolView.SYM_CLOSE,
-                        tintColor = Color(0xFFF43F5E),
-                        size = 30.dp,
-                        onClick = { onDeleteLocalHistoryGame(rec.id) }
-                    )
-                }
-            }
-        }
-
-        historyList.forEachIndexed { index, item ->
-            val isMostRecentPreviousGame = (index == 0)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 14.dp)
-                    .ios26LiquidGlass(
-                        backdrop = backdrop,
-                        shape = RoundedCornerShape(24.dp),
-                        cornerRadius = 24.dp,
-                        tintColor = accentColor,
-                        surfaceAlpha = 0.16f
-                    )
-                    .padding(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidBouncyClick { onLoadHistoryState(item.serializedState) },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .ios26LiquidGlass(
-                                backdrop = backdrop,
-                                shape = RoundedCornerShape(15.dp),
-                                cornerRadius = 15.dp,
-                                tintColor = accentColor,
-                                surfaceAlpha = 0.26f
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AndroidSymbolIcon(symbolName = AppleSymbolView.SYM_HISTORY, size = 24.dp, iconColor = uiIconColorInt())
-                    }
-
-                    Spacer(modifier = Modifier.width(15.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${item.title}  •  ${item.badge}",
-                            color = uiPrimaryText(),
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = fontFamily
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = item.subtitle,
-                            color = uiSecondaryText(),
-                            fontSize = 12.5.sp,
-                            fontFamily = fontFamily
-                        )
-                    }
-
-                    AndroidSymbolIcon(symbolName = AppleSymbolView.SYM_CHEVRON_RIGHT, size = 18.dp, iconColor = uiIconColorInt())
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                historyList.forEachIndexed { index, item ->
+                    val animOrder = cardIdx++
+                    val isMostRecentPreviousGame = (index == 0)
 
-                // Analyze Tool ONLY active on the Most Recent Previous Game (index == 0)
-                if (isMostRecentPreviousGame && hasPrevGameAnalysis) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidBouncyClick(onClick = onAnalyzePreviousGame)
+                            .padding(bottom = 14.dp)
+                            .graphicsLayer {
+                                val p = clearAnim.value
+                                val delayFrac = (animOrder.coerceAtMost(5)) * 0.075f
+                                val span = (1f - delayFrac).coerceAtLeast(0.35f)
+                                val localT = ((p - delayFrac) / span).coerceIn(0f, 1f)
+                                val eased = localT * (2f - localT)
+                                alpha = 1f - eased
+                                translationX = eased * (if (animOrder % 2 == 0) 64f else 48f)
+                                translationY = -eased * 22f
+                                scaleX = 1f - 0.08f * eased
+                                scaleY = 1f - 0.12f * eased
+                            }
                             .ios26LiquidGlass(
                                 backdrop = backdrop,
-                                shape = RoundedCornerShape(16.dp),
-                                cornerRadius = 16.dp,
-                                tintColor = Color(0xFF30D158),
-                                surfaceAlpha = 0.25f
+                                shape = RoundedCornerShape(24.dp),
+                                cornerRadius = 24.dp,
+                                tintColor = accentColor,
+                                surfaceAlpha = 0.16f
                             )
-                            .padding(vertical = 10.dp, horizontal = 14.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(16.dp)
                     ) {
-                        Text(
-                            text = "Analyze Previous Game",
-                            color = uiPrimaryText(),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = fontFamily
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .liquidBouncyClick {
+                                    if (!isClearingHistory) onLoadHistoryState(item.serializedState)
+                                },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .ios26LiquidGlass(
+                                        backdrop = backdrop,
+                                        shape = RoundedCornerShape(15.dp),
+                                        cornerRadius = 15.dp,
+                                        tintColor = accentColor,
+                                        surfaceAlpha = 0.26f
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AndroidSymbolIcon(symbolName = AppleSymbolView.SYM_HISTORY, size = 24.dp, iconColor = uiIconColorInt())
+                            }
+
+                            Spacer(modifier = Modifier.width(15.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${item.title}  •  ${item.badge}",
+                                    color = uiPrimaryText(),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = fontFamily
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = item.subtitle,
+                                    color = uiSecondaryText(),
+                                    fontSize = 12.5.sp,
+                                    fontFamily = fontFamily
+                                )
+                            }
+
+                            AndroidSymbolIcon(symbolName = AppleSymbolView.SYM_CHEVRON_RIGHT, size = 18.dp, iconColor = uiIconColorInt())
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Analyze Tool ONLY active on the Most Recent Previous Game (index == 0)
+                        if (isMostRecentPreviousGame && hasPrevGameAnalysis) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .liquidBouncyClick {
+                                        if (!isClearingHistory) onAnalyzePreviousGame()
+                                    }
+                                    .ios26LiquidGlass(
+                                        backdrop = backdrop,
+                                        shape = RoundedCornerShape(16.dp),
+                                        cornerRadius = 16.dp,
+                                        tintColor = Color(0xFF30D158),
+                                        surfaceAlpha = 0.25f
+                                    )
+                                    .padding(vertical = 10.dp, horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Analyze Previous Game",
+                                    color = uiPrimaryText(),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = fontFamily
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Move Analysis available for most recent previous game only",
+                                color = uiSecondaryText().copy(alpha = 0.72f),
+                                fontSize = 11.sp,
+                                fontFamily = fontFamily
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isClearingHistory && !reduceMotion) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val p = clearAnim.value
+                    val w = size.width
+                    val h = size.height
+                    for (pt in clearParticles) {
+                        val localT = ((p - pt[2]) / (1f - pt[2]).coerceAtLeast(0.25f)).coerceIn(0f, 1f)
+                        if (localT <= 0f || localT >= 1f) continue
+                        val particleAlpha = sin(localT * Math.PI).toFloat() * 0.78f
+                        val px = (pt[0] + pt[4] * localT) * w
+                        val py = (pt[1] - pt[3] * localT) * h
+                        val radius = pt[5].dp.toPx() * (1f - localT * 0.45f)
+                        drawCircle(
+                            color = Color(0xFFF43F5E).copy(alpha = particleAlpha),
+                            radius = radius,
+                            center = Offset(px, py)
                         )
                     }
-                } else {
-                    Text(
-                        text = "Move Analysis available for most recent previous game only",
-                        color = uiSecondaryText().copy(alpha = 0.72f),
-                        fontSize = 11.sp,
-                        fontFamily = fontFamily
-                    )
                 }
             }
         }
@@ -4058,7 +4213,8 @@ fun ProfileTabContent(
     onPieceStyleChanged: (Int) -> Unit = {},
     onNothingLightModeChanged: (Boolean) -> Unit,
     onDifficultyChanged: (Int) -> Unit,
-    onQuickStartMatch: () -> Unit
+    onQuickStartMatch: () -> Unit,
+    onSelectAchievementMedal: (AchievementMedalProgress) -> Unit = {}
 ) {
     val activeEngine = remember(selectedEngineId) { EngineDownloader.findEngineById(selectedEngineId) }
     val primaryText = uiPrimaryText()
@@ -4108,7 +4264,6 @@ fun ProfileTabContent(
             Row(
                 modifier = Modifier
                     .liquidBouncyClick(pressedScale = 0.90f, highlightCornerRadius = 50.dp) {
-                        settingsManager.playClickSound()
                         onShowPreferredSetupChanged(false)
                     }
                     .ios26LiquidGlass(
@@ -4283,6 +4438,9 @@ fun ProfileTabContent(
     val elo = remember(trigger) { settingsManager.playerElo }
     val rankBadge = remember(trigger) { settingsManager.playerTitleBadge }
     val winRate = if (played > 0) ((won * 100) / played) else 100
+    val progression = remember(localProfile, trigger) {
+        ChesseraProgressionEngine.evaluate(localProfile, settingsManager)
+    }
 
     Column(
         modifier = Modifier
@@ -4359,6 +4517,17 @@ fun ProfileTabContent(
         }
     }
 
+    ProfileLevelAndAchievementsSection(
+        backdrop = backdrop,
+        settingsManager = settingsManager,
+        progression = progression,
+        accentColor = accentColor,
+        fontFamily = fontFamily,
+        lowProcessorAmoledMode = lowProcessorAmoledMode,
+        nothingLightMode = nothingLightMode,
+        onSelectMedal = onSelectAchievementMedal
+    )
+
     Spacer(modifier = Modifier.height(18.dp))
     LiquidSectionLabel(text = "LICHESS ONLINE", fontFamily = fontFamily)
 
@@ -4371,7 +4540,7 @@ fun ProfileTabContent(
     LiquidGlassNavigationCard(
         backdrop = backdrop,
         symbolName = AppleSymbolView.SYM_PERSONS,
-        tintColor = Color(0xFF30D158),
+        tintColor = iosGreen(),
         title = "Play on Lichess",
         subtitle = lichessCardSubtitle,
         fontFamily = fontFamily,
@@ -4448,7 +4617,6 @@ fun ProfileTabContent(
         subtitle = "$boardFinishLabel • ${settingsManager.pieceStyleLabel} • ${activeEngine.displayName}",
         fontFamily = fontFamily,
         onClick = {
-            settingsManager.playClickSound()
             onShowPreferredSetupChanged(true)
         }
     )
@@ -4511,6 +4679,7 @@ fun SettingsTabContent(
     settingsManager: SoundAndSettingsManager,
     accentColor: Color,
     fontFamily: FontFamily,
+    trigger: Int = 0,
     activeSettingsCard: String?,
     onActiveSettingsCardChanged: (String?) -> Unit,
     localProfile: LocalProfileManager.ProfileSnapshot,
@@ -4574,22 +4743,67 @@ fun SettingsTabContent(
     logoPieceStyle: Int = 0,
     onOpenLogoCustomizer: () -> Unit = {},
     onReplayIntro: () -> Unit = {},
-    onUpdateAvailableFound: (ChesseraReleaseUpdate) -> Unit = {}
+    onUpdateAvailableFound: (ChesseraReleaseUpdate) -> Unit = {},
+    onSettingsImported: () -> Unit = {}
 ) {
-    var soundVolume by remember { mutableIntStateOf(settingsManager.soundVolume) }
-    var soundEnabled by remember { mutableStateOf(settingsManager.isSoundEnabled) }
-    var vibrationEnabled by remember { mutableStateOf(settingsManager.isVibrationEnabled) }
-    var hapticIntensity by remember { mutableIntStateOf(settingsManager.hapticIntensity) }
-    var autoSaveEnabled by remember { mutableStateOf(settingsManager.isAutoSaveEnabled) }
-    var showLegalMoves by remember { mutableStateOf(settingsManager.isShowLegalMoves) }
-    var showCoordinates by remember { mutableStateOf(settingsManager.isShowCoordinates) }
-    var pvpOppositePieces by remember { mutableStateOf(settingsManager.isPvpOppositePieces) }
-    var pvp3DAutoRotate by remember { mutableStateOf(settingsManager.isPvp3DAutoRotate) }
-    var woodenPieces3D by remember { mutableStateOf(settingsManager.isWoodenPieces3D) }
-    var board3DRotationMode by remember { mutableIntStateOf(settingsManager.board3DRotationMode) }
-    var board3DLockCamera by remember { mutableStateOf(settingsManager.isBoard3DLockCamera) }
+    var soundVolume by remember(trigger) { mutableIntStateOf(settingsManager.soundVolume) }
+    var soundEnabled by remember(trigger) { mutableStateOf(settingsManager.isSoundEnabled) }
+    var vibrationEnabled by remember(trigger) { mutableStateOf(settingsManager.isVibrationEnabled) }
+    var hapticIntensity by remember(trigger) { mutableIntStateOf(settingsManager.hapticIntensity) }
+    var autoSaveEnabled by remember(trigger) { mutableStateOf(settingsManager.isAutoSaveEnabled) }
+    var showLegalMoves by remember(trigger) { mutableStateOf(settingsManager.isShowLegalMoves) }
+    var showCoordinates by remember(trigger) { mutableStateOf(settingsManager.isShowCoordinates) }
+    var pvpOppositePieces by remember(trigger) { mutableStateOf(settingsManager.isPvpOppositePieces) }
+    var pvp3DAutoRotate by remember(trigger) { mutableStateOf(settingsManager.isPvp3DAutoRotate) }
+    var woodenPieces3D by remember(trigger) { mutableStateOf(settingsManager.isWoodenPieces3D) }
+    var board3DRotationMode by remember(trigger) { mutableIntStateOf(settingsManager.board3DRotationMode) }
+    var board3DLockCamera by remember(trigger) { mutableStateOf(settingsManager.isBoard3DLockCamera) }
 
     val settingsContext = LocalContext.current
+    val localProfileManager = remember(settingsContext) { LocalProfileManager(settingsContext) }
+    var backupStatusText by remember { mutableStateOf<String?>(null) }
+    var backupStatusError by remember { mutableStateOf(false) }
+
+    val exportSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val json = settingsManager.exportSettingsToJson(localProfileManager)
+                settingsContext.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                } ?: throw IllegalStateException("Unable to open destination file.")
+                backupStatusError = false
+                backupStatusText = "Settings exported successfully."
+            } catch (e: Exception) {
+                backupStatusError = true
+                backupStatusText = "Export failed: ${e.message ?: "Unable to write file"}"
+            }
+        }
+    }
+
+    val importSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val raw = settingsContext.contentResolver.openInputStream(uri)?.use { input ->
+                    val bytes = input.readBytes()
+                    if (bytes.size > SettingsBackupCodec.MAX_JSON_BYTES) {
+                        throw IllegalArgumentException("File exceeds 256 KB limit.")
+                    }
+                    String(bytes, Charsets.UTF_8)
+                } ?: throw IllegalStateException("Unable to read selected file.")
+                val importedCount = settingsManager.importSettingsFromJson(raw, localProfileManager)
+                onSettingsImported()
+                backupStatusError = false
+                backupStatusText = "Imported $importedCount settings successfully."
+            } catch (e: Exception) {
+                backupStatusError = true
+                backupStatusText = e.message ?: "Invalid Chessera settings file."
+            }
+        }
+    }
     val is3DPackDownloaded = remember(board3DVersion, isBoard3DInstalled) {
         Board3DDownloader.isInstalled(settingsContext)
     }
@@ -4627,7 +4841,6 @@ fun SettingsTabContent(
             Row(
                 modifier = Modifier
                     .liquidBouncyClick(pressedScale = 0.90f, highlightCornerRadius = 50.dp) {
-                        settingsManager.playClickSound()
                         onActiveSettingsCardChanged(null)
                     }
                     .ios26LiquidGlass(
@@ -5792,7 +6005,6 @@ fun SettingsTabContent(
             subtitle = "${settingsManager.woodStyleLabel} Board • ${settingsManager.pieceStyleLabel} Pieces • Lighting",
             fontFamily = fontFamily,
             onClick = {
-                settingsManager.playClickSound()
                 onActiveSettingsCardChanged("appearance")
             }
         )
@@ -5805,7 +6017,6 @@ fun SettingsTabContent(
             subtitle = "${if (nothingLightMode) "Nothing Light" else "Nothing Dark"} • ${settingsManager.pieceStyleLabel} Pieces",
             fontFamily = fontFamily,
             onClick = {
-                settingsManager.playClickSound()
                 onActiveSettingsCardChanged("appearance")
             }
         )
@@ -5847,7 +6058,6 @@ fun SettingsTabContent(
         subtitle = downloadsSubtitle,
         fontFamily = fontFamily,
         onClick = {
-            settingsManager.playClickSound()
             onActiveSettingsCardChanged("downloads")
         }
     )
@@ -5861,7 +6071,6 @@ fun SettingsTabContent(
         subtitle = "Volume $soundVolume% • ${if (soundEnabled) "Audio On" else "Muted"} • ${if (vibrationEnabled) "Haptics $hapticIntensity%" else "Haptics Off"}",
         fontFamily = fontFamily,
         onClick = {
-            settingsManager.playClickSound()
             onActiveSettingsCardChanged("sound")
         }
     )
@@ -5875,22 +6084,113 @@ fun SettingsTabContent(
         subtitle = "${if (autoSaveEnabled) "Auto-Save On" else "Auto-Save Off"} • Hints • Coordinates • Bot Rank",
         fontFamily = fontFamily,
         onClick = {
-            settingsManager.playClickSound()
             onActiveSettingsCardChanged("gameplay")
         }
     )
 
-    // 4. ABOUT RECTANGULAR CARD
+    // 4. BACKUP & RESTORE (EXPORT / IMPORT SETTINGS)
+    LiquidSectionLabel(text = "BACKUP & RESTORE", fontFamily = fontFamily)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .ios26LiquidGlass(
+                backdrop = backdrop,
+                shape = RoundedCornerShape(cardRadius),
+                cornerRadius = cardRadius,
+                tintColor = accentColor,
+                surfaceAlpha = 0.16f
+            )
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Export or import your board theme, chess pieces, 3D camera, sound, haptics, and profile settings as a JSON file.",
+            color = secondaryText,
+            fontSize = 12.sp,
+            fontFamily = fontFamily,
+            lineHeight = 16.5.sp
+        )
+        val iosBlue = if (isNothingLightTheme()) Color(0xFF007AFF) else Color(0xFF0A84FF)
+        val isLightTheme = isNothingLightTheme()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .liquidBouncyClick(pressedScale = 0.95f) {
+                        settingsManager.playClickSound()
+                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                        exportSettingsLauncher.launch("chessera-settings-$stamp.json")
+                    }
+                    .background(iosBlue, RoundedCornerShape(12.dp))
+                    .padding(vertical = 11.dp, horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Export Settings",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = fontFamily,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .liquidBouncyClick(pressedScale = 0.95f) {
+                        settingsManager.playClickSound()
+                        importSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    }
+                    .background(
+                        if (isLightTheme) Color(0xFFE5E5EA) else Color.White.copy(alpha = 0.14f),
+                        RoundedCornerShape(12.dp)
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (isLightTheme) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .padding(vertical = 11.dp, horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Import Settings",
+                    color = primaryText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = fontFamily,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (backupStatusText != null) {
+            Text(
+                text = backupStatusText ?: "",
+                color = if (backupStatusError) Color(0xFFFF453A) else Color(0xFF30D158),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = fontFamily
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    // 5. ABOUT RECTANGULAR CARD
     val (aboutVersionName, _) = remember(settingsCtx) { resolveAppVersionInfo(settingsCtx) }
     LiquidGlassNavigationCard(
         backdrop = backdrop,
         symbolName = AppleSymbolView.SYM_TROPHY,
         tintColor = accentColor,
         title = "About",
-        subtitle = "Chessera v$aboutVersionName • @$CHESSERA_DEVELOPER_HANDLE • GitHub & Terms",
+        subtitle = "Chessera v$aboutVersionName • @$CHESSERA_DEVELOPER_HANDLE • Updates & Terms",
         fontFamily = fontFamily,
         onClick = {
-            settingsManager.playClickSound()
             onActiveSettingsCardChanged("about")
         }
     )
@@ -6877,10 +7177,12 @@ fun GameplayFloatingLiquidGlassHUD(
                 // Interactive Morphing iOS Dynamic Island Status Pill
                 DynamicIslandStatusPill(
                     backdrop = backdrop,
-                    statusText = if (controller.isInHistoricalReview) {
-                        "Reviewing History • Tap >| for Live"
-                    } else {
-                        controller.turnStatusText
+                    statusText = when {
+                        controller.isInHistoricalReview && !controller.isPostGameReviewMode ->
+                            "View Only • Tap >| for Live"
+                        controller.isInHistoricalReview ->
+                            "Reviewing History • Tap >| for Live"
+                        else -> controller.turnStatusText
                     },
                     isReviewing = controller.isInHistoricalReview,
                     fontFamily = fontFamily,
@@ -6973,6 +7275,23 @@ fun GameplayFloatingLiquidGlassHUD(
                             )
                         }
                     }
+                }
+            }
+
+            if (!controller.isPostGameReviewMode && controller.lastMoveActorTag.isNotEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CurrentMoveOwnerPill(
+                        backdrop = backdrop,
+                        actorTag = controller.lastMoveActorTag,
+                        moveText = controller.lastMoveDisplayText,
+                        isViewingHistory = controller.isInHistoricalReview,
+                        stepIndex = controller.currentReviewPlyIndex,
+                        totalMoves = controller.reviewMoveRecords.size,
+                        fontFamily = fontFamily
+                    )
                 }
             }
 
@@ -7132,6 +7451,28 @@ fun GameplayFloatingLiquidGlassHUD(
                     .align(Alignment.BottomStart)
                     .padding(bottom = 14.dp, start = 16.dp)
             )
+            if (!controller.isPostGameReviewMode &&
+                !game.isPassAndPlayMode &&
+                controller.reviewMoveRecords.isNotEmpty()
+            ) {
+                ViewOnlyMoveHistoryBar(
+                    backdrop = backdrop,
+                    accentColor = accentColor,
+                    currentPlyIndex = controller.currentReviewPlyIndex,
+                    totalMoves = controller.reviewMoveRecords.size,
+                    isViewingStart = controller.isViewingStartOfGame,
+                    isInHistoricalReview = controller.isInHistoricalReview,
+                    fontFamily = fontFamily,
+                    onFirst = { controller.onReviewFirst() },
+                    onPrev = { controller.onReviewPrev() },
+                    onNext = { controller.onReviewNext() },
+                    onLive = { controller.onReviewLive() },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 14.dp)
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
@@ -7151,11 +7492,13 @@ fun GameplayFloatingLiquidGlassHUD(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (!controller.isLichessFairPlayLocked) {
+                    val canUndoLive = !controller.isInHistoricalReview || controller.isPostGameReviewMode
                     LiquidGlassSymbolCircleButton(
                         backdrop = backdrop,
                         symbolName = AppleSymbolView.SYM_UNDO,
                         tintColor = accentColor,
                         size = 42.dp,
+                        enabled = canUndoLive,
                         onClick = onUndoClick
                     )
                 }
@@ -7323,6 +7666,26 @@ fun GameplayFloatingLiquidGlassHUD(
                 }
             }
 
+            // Live View-Only History Back/Forward Pill (2D & 3D, excluded from Offline PvP)
+            if (!controller.isPostGameReviewMode &&
+                !game.isPassAndPlayMode &&
+                controller.reviewMoveRecords.isNotEmpty()
+            ) {
+                ViewOnlyMoveHistoryBar(
+                    backdrop = backdrop,
+                    accentColor = accentColor,
+                    currentPlyIndex = controller.currentReviewPlyIndex,
+                    totalMoves = controller.reviewMoveRecords.size,
+                    isViewingStart = controller.isViewingStartOfGame,
+                    isInHistoricalReview = controller.isInHistoricalReview,
+                    fontFamily = fontFamily,
+                    onFirst = { controller.onReviewFirst() },
+                    onPrev = { controller.onReviewPrev() },
+                    onNext = { controller.onReviewNext() },
+                    onLive = { controller.onReviewLive() }
+                )
+            }
+
             // Quick Match Action Dock (Undo, Save, New Game + Resume Here when scrubbing history)
             Row(
                 modifier = Modifier
@@ -7350,12 +7713,12 @@ fun GameplayFloatingLiquidGlassHUD(
                                 .liquidBouncyClick(pressedScale = 0.94f) {
                                     controller.onLichessAbort()
                                 }
-                                .background(Color(0xFFFF9F0A).copy(alpha = 0.26f), RoundedCornerShape(18.dp))
+                                .background(iosOrange(), RoundedCornerShape(18.dp))
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Text(
                                 text = "Abort",
-                                color = uiPrimaryText(),
+                                color = Color.White,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = fontFamily
@@ -7370,15 +7733,14 @@ fun GameplayFloatingLiquidGlassHUD(
                                 controller.onLichessDraw()
                             }
                             .background(
-                                color = if (controller.lichessOpponentOfferedDraw) Color(0xFF30D158).copy(alpha = 0.34f)
-                                else Color(0xFF0A84FF).copy(alpha = 0.24f),
+                                color = if (controller.lichessOpponentOfferedDraw) iosGreen() else iosBlue(),
                                 shape = RoundedCornerShape(18.dp)
                             )
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
                             text = if (controller.lichessOpponentOfferedDraw) "Accept Draw" else "Draw",
-                            color = uiPrimaryText(),
+                            color = Color.White,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = fontFamily
@@ -7395,19 +7757,25 @@ fun GameplayFloatingLiquidGlassHUD(
                                     controller.onLichessResign()
                                 }
                             }
-                            .background(Color(0xFFF43F5E).copy(alpha = if (confirmResign) 0.42f else 0.26f), RoundedCornerShape(18.dp))
+                            .background(
+                                if (confirmResign) iosRed() else iosRed().copy(alpha = 0.88f),
+                                RoundedCornerShape(18.dp)
+                            )
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
                             text = if (confirmResign) "Tap to Resign" else "Resign",
-                            color = uiPrimaryText(),
+                            color = Color.White,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = fontFamily
                         )
                     }
                 } else {
-                    if (controller.isPostGameReviewMode && controller.isInHistoricalReview) {
+                    if (controller.isPostGameReviewMode &&
+                        controller.isInHistoricalReview &&
+                        !game.isOnlineMultiplayerMode
+                    ) {
                         Box(
                             modifier = Modifier
                                 .liquidBouncyClick(pressedScale = 0.93f) {
@@ -7429,11 +7797,13 @@ fun GameplayFloatingLiquidGlassHUD(
                             )
                         }
                     }
+                    val canUndoLive = !controller.isInHistoricalReview || controller.isPostGameReviewMode
                     LiquidGlassSymbolCircleButton(
                         backdrop = backdrop,
                         symbolName = AppleSymbolView.SYM_UNDO,
                         tintColor = accentColor,
                         size = if (controller.isPostGameReviewMode) 42.dp else 46.dp,
+                        enabled = canUndoLive,
                         onClick = onUndoClick
                     )
                     LiquidGlassSymbolCircleButton(
@@ -7500,17 +7870,159 @@ fun ReviewStepNavButton(
 }
 
 @Composable
+fun CurrentMoveOwnerPill(
+    backdrop: Backdrop,
+    actorTag: String,
+    moveText: String,
+    isViewingHistory: Boolean,
+    stepIndex: Int,
+    totalMoves: Int,
+    fontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    val (tintColor, symbolChar, ownerLabel) = when (actorTag) {
+        "YOU" -> Triple(Color(0xFF0A84FF), "▲", "Moved by You")
+        "OPP" -> Triple(Color(0xFFFF9F0A), "▼", "Moved by Opponent")
+        "W" -> Triple(Color(0xFFE5E5EA), "●", "White")
+        "B" -> Triple(Color(0xFF8E8E93), "●", "Black")
+        else -> return
+    }
+    val stepPrefix = if (isViewingHistory && stepIndex >= 0 && totalMoves > 0) {
+        "Move ${stepIndex + 1}/$totalMoves • "
+    } else {
+        ""
+    }
+    Row(
+        modifier = modifier
+            .ios26LiquidGlass(
+                backdrop = backdrop,
+                shape = RoundedCornerShape(50.dp),
+                cornerRadius = 50.dp,
+                tintColor = tintColor,
+                surfaceAlpha = 0.22f,
+                blurRadius = 14.dp,
+                refractionHeight = 10.dp,
+                refractionAmount = 18.dp
+            )
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .background(tintColor, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = symbolChar,
+                color = if (actorTag == "W") Color(0xFF1C1C1E) else Color.White,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = fontFamily
+            )
+        }
+        Text(
+            text = "$stepPrefix$moveText • $ownerLabel",
+            color = uiPrimaryText(),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = fontFamily,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun ViewOnlyMoveHistoryBar(
+    backdrop: Backdrop,
+    accentColor: Color,
+    currentPlyIndex: Int,
+    totalMoves: Int,
+    isViewingStart: Boolean,
+    isInHistoricalReview: Boolean,
+    fontFamily: FontFamily,
+    onFirst: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onLive: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val statusText = when {
+        isViewingStart -> "Start"
+        isInHistoricalReview && currentPlyIndex >= 0 -> "${currentPlyIndex + 1}/$totalMoves"
+        else -> "Live"
+    }
+    Row(
+        modifier = modifier
+            .ios26LiquidGlass(
+                backdrop = backdrop,
+                shape = RoundedCornerShape(50.dp),
+                cornerRadius = 50.dp,
+                tintColor = if (isInHistoricalReview) Color(0xFFFF9F0A) else accentColor,
+                surfaceAlpha = 0.18f,
+                blurRadius = 16.dp,
+                refractionHeight = 14.dp,
+                refractionAmount = 24.dp
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ReviewStepNavButton(
+            label = "|<",
+            enabled = totalMoves > 0 && !isViewingStart,
+            fontFamily = fontFamily,
+            onClick = onFirst
+        )
+        ReviewStepNavButton(
+            label = "<",
+            enabled = totalMoves > 0 && !isViewingStart,
+            fontFamily = fontFamily,
+            onClick = onPrev
+        )
+        Text(
+            text = statusText,
+            color = if (isInHistoricalReview) Color(0xFFFFB340) else uiPrimaryText(),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = fontFamily,
+            modifier = Modifier.padding(horizontal = 6.dp),
+            maxLines = 1,
+            softWrap = false
+        )
+        ReviewStepNavButton(
+            label = ">",
+            enabled = isInHistoricalReview && (isViewingStart || currentPlyIndex < totalMoves - 1),
+            fontFamily = fontFamily,
+            onClick = onNext
+        )
+        ReviewStepNavButton(
+            label = ">|",
+            enabled = isInHistoricalReview,
+            fontFamily = fontFamily,
+            onClick = onLive
+        )
+    }
+}
+
+@Composable
 fun LiquidGlassSymbolCircleButton(
     backdrop: Backdrop,
     symbolName: String,
     tintColor: Color,
     size: Dp,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .size(size)
-            .liquidBouncyClick(pressedScale = 0.88f, onClick = onClick)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.36f }
+            .liquidBouncyClick(pressedScale = if (enabled) 0.88f else 1f) {
+                if (enabled) onClick()
+            }
             .ios26LiquidGlass(
                 backdrop = backdrop,
                 shape = CircleShape,

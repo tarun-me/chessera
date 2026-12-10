@@ -37,8 +37,8 @@ android {
         applicationId = "com.example.chessera"
         minSdk = 24
         targetSdk = 37
-        versionCode = 5
-        versionName = "2.7"
+        versionCode = 6
+        versionName = "2.7.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -113,6 +113,7 @@ dependencies {
     // FOSS Networking & Custom Tabs OAuth2 PKCE (Apache-2.0)
     implementation(libs.okhttp)
     implementation(libs.androidx.browser)
+    implementation(libs.androidx.webkit)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.espresso.core)

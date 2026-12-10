@@ -120,7 +120,7 @@ fun resolveAppVersionInfo(context: Context): Pair<String, Long> {
             @Suppress("DEPRECATION")
             context.packageManager.getPackageInfo(context.packageName, 0)
         }
-        val vName = pkgInfo.versionName?.takeIf { it.isNotBlank() } ?: "2.6.0"
+        val vName = pkgInfo.versionName?.takeIf { it.isNotBlank() } ?: "2.7"
         val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             pkgInfo.longVersionCode
         } else {
@@ -129,7 +129,7 @@ fun resolveAppVersionInfo(context: Context): Pair<String, Long> {
         }
         vName to vCode
     } catch (_: Exception) {
-        "2.6.0" to 2L
+        "2.7" to 4L
     }
 }
 
@@ -701,7 +701,7 @@ fun ChesseraAppLogoCustomizerSheet(
                         bannerPieceWhite = effectivePieceWhite,
                         bannerPieceStyle = effectivePieceStyle,
                         fontFamily = fontFamily,
-                        badgePillText = if (syncWithBanner) "Synced with Banner" else "Custom App Logo",
+                        badgePillText = if (syncWithBanner) "Matched with Board" else "Custom App Logo",
                         showEditButton = false,
                         bannerHeight = 122.dp,
                         cornerShape = RoundedCornerShape(20.dp)
@@ -732,7 +732,7 @@ fun ChesseraAppLogoCustomizerSheet(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 LiquidSwitchRow(
-                    label = "Match Profile Banner",
+                    label = "Match Board & Pieces Style",
                     checked = syncWithBanner,
                     accentColor = accentColor,
                     fontFamily = fontFamily
@@ -742,7 +742,7 @@ fun ChesseraAppLogoCustomizerSheet(
                 }
                 Text(
                     text = if (syncWithBanner) {
-                        "App logo and opening animation automatically mirror your Profile Banner."
+                        "App logo and opening animation automatically mirror your Board Style & Chess Pieces."
                     } else {
                         "Customizing App Logo & Opening Animation independently."
                     },
@@ -844,7 +844,6 @@ fun ChesseraAppLogoCustomizerSheet(
                                 modifier = Modifier
                                     .liquidBouncyClick(pressedScale = 0.92f, highlightCornerRadius = 50.dp) {
                                         settingsManager.playClickSound()
-                                        if (syncWithBanner) onSyncWithBannerChanged(false)
                                         onLogoPieceWhiteChanged(whiteOpt)
                                     }
                                     .background(
@@ -879,7 +878,6 @@ fun ChesseraAppLogoCustomizerSheet(
                                 .weight(1f)
                                 .liquidBouncyClick(pressedScale = 0.93f, highlightCornerRadius = 12.dp) {
                                     settingsManager.playClickSound()
-                                    if (syncWithBanner) onSyncWithBannerChanged(false)
                                     onLogoPieceChanged(pSpec.id)
                                 }
                                 .background(cardSurface, RoundedCornerShape(12.dp))
@@ -1198,7 +1196,7 @@ fun ChesseraAboutSectionContent(
     Spacer(modifier = Modifier.height(10.dp))
 
     Text(
-        text = "Crafted for pure chess strategy — featuring offline grandmaster chess engines, live friend rooms, full FIDE rules, post-match move review, and customizable 2D & 3D boards.",
+        text = "Offline and online chess featuring built-in and downloadable UCI engines, Lichess matchmaking and friend rooms, full FIDE rules, post-game move review, and customizable 2D & 3D boards.",
         color = secondaryText,
         fontSize = 12.5.sp,
         fontFamily = fontFamily,
@@ -1273,7 +1271,7 @@ fun ChesseraAboutSectionContent(
                                     }
                                     is UpdateCheckOutcome.UpToDate -> {
                                         isCheckingUpdates = false
-                                        updateStatusMessage = "You're on the latest version (v${res.installedVersion}) ✓"
+                                        updateStatusMessage = "You're on the latest version (v${res.installedVersion})"
                                         updateStatusPositive = true
                                     }
                                     is UpdateCheckOutcome.Error -> {
@@ -1444,11 +1442,11 @@ fun ChesseraAboutSectionContent(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        AboutBulletRow("Built-in & downloadable UCI chess engines (Stockfish 19, Stockfish 10 Lite, Lozza)", secondaryText, fontFamily)
-        AboutBulletRow("Complete FIDE chess rules: castling, en passant, promotion, check & draw detection", secondaryText, fontFamily)
-        AboutBulletRow("Post-match move review with centipawn accuracy and best-line arrows", secondaryText, fontFamily)
-        AboutBulletRow("Live online friend invites & room codes alongside offline Pass-and-Play & Freestyle", secondaryText, fontFamily)
-        AboutBulletRow("Customizable Profile Banner, App Logo, 8 board themes, 9 piece styles & 3D WebGL view", secondaryText, fontFamily)
+        AboutBulletRow("Built-in offline bots plus downloadable UCI engines (Stockfish 19, Stockfish 10 Lite, and Lozza)", secondaryText, fontFamily)
+        AboutBulletRow("Play online with Lichess sign-in: Rapid & Classical matchmaking, friends list, live challenges, and room codes", secondaryText, fontFamily)
+        AboutBulletRow("Offline Player vs Player, Play vs Bot, Freestyle setup, and Quick Match with local game history", secondaryText, fontFamily)
+        AboutBulletRow("Complete FIDE chess rules plus post-game move analysis with accuracy, move ratings, and best-move suggestions", secondaryText, fontFamily)
+        AboutBulletRow("Customizable 2D & 3D boards, 8 board themes, 9 piece styles, custom App Logo & Profile Banner, and Dark/Light Minimal Mode", secondaryText, fontFamily)
     }
 
     Spacer(modifier = Modifier.height(14.dp))
@@ -1479,7 +1477,7 @@ fun ChesseraAboutSectionContent(
                     fontFamily = fontFamily
                 )
                 Text(
-                    text = "HTTPS transport • Sandboxed storage • Optional Guest play",
+                    text = "Encrypted connections • Private local storage • Offline-first",
                     color = secondaryText,
                     fontSize = 11.5.sp,
                     fontFamily = fontFamily
@@ -1499,9 +1497,9 @@ fun ChesseraAboutSectionContent(
             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "1. Encrypted Connections: All authentication, online match sync, and optional engine/3D pack downloads strictly enforce HTTPS (cleartext HTTP is disabled).\n" +
-                    "2. Offline & Guest Privacy: You can play offline modes anytime as a local Guest without sharing personal data. Saved games and preferences stay inside private app storage.\n" +
-                    "3. Account Data: Signing in with Google or Email stores only your display name, unique @username, banner style, friend list, and live room state on Firebase.\n" +
+                text = "1. Encrypted Connections: All Lichess OAuth sign-in, online match sync, and optional engine, 3D board, or app update downloads strictly use HTTPS (cleartext HTTP is disabled).\n" +
+                    "2. Offline-First Local Profile: Play all offline modes without signing in. Your local profile name, match stats, game history, and preferences stay inside private on-device storage.\n" +
+                    "3. Lichess Account Linking: Connecting an optional Lichess account uses OAuth2 PKCE in your browser. Your Lichess access token is encrypted on-device via Android Keystore, alongside cached Lichess username and Rapid/Classical ratings, and can be disconnected anytime.\n" +
                     "4. Zero Ad Trackers: Chessera contains no third-party advertising SDKs, location trackers, or contact harvesters.",
                 color = secondaryText,
                 fontSize = 11.5.sp,
@@ -1560,8 +1558,8 @@ fun ChesseraAboutSectionContent(
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "1. Acceptance of Terms: By installing or using Chessera, you agree to these Terms & Conditions for personal recreational use.\n" +
-                    "2. Fair Play & Conduct: Players must use respectful display names and @usernames and refrain from external engine assistance during live human-vs-human online matches. Each account includes up to 3 @username changes after setup.\n" +
-                    "3. Optional Downloads: Downloadable chess engines and the 3D board runtime are fetched on demand over HTTPS and may be removed anytime in Settings → Downloads.\n" +
+                    "2. Online Play & Fair Play: Online matchmaking, friend challenges, and room codes operate through Lichess (lichess.org). Players must follow Lichess Fair Play rules and refrain from external engine assistance during live human games.\n" +
+                    "3. Optional Downloads: Downloadable chess engines and the 3D board pack are fetched on demand over HTTPS and may be removed anytime in Settings → Downloads.\n" +
                     "4. Open-Source Acknowledgements: Stockfish is licensed under the GNU GPL v3. Lozza and Three.js are licensed under the MIT License. Backdrop glass components are licensed under Apache 2.0.\n" +
                     "5. Disclaimer of Warranty: Chessera is provided \"as is\" without warranties of any kind by developer @$CHESSERA_DEVELOPER_HANDLE.",
                 color = secondaryText,

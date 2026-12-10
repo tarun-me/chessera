@@ -11,10 +11,13 @@ import android.view.View;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import androidx.webkit.WebViewAssetLoader;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.BufferedReader;
@@ -52,13 +55,16 @@ public class ChessBoard3DView extends FrameLayout {
     // Buffered latest state applied immediately once the Three.js scene boots
     private String pendingFen = null;
     private String pendingLastMoveUci = "";
+    private String pendingMoveActor = "";
     private boolean pendingWhiteInCheck = false;
     private boolean pendingBlackInCheck = false;
     private boolean pendingCameraWhiteSide = true;
-    private int pendingRotationMode = SoundAndSettingsManager.ROTATION_MODE_BACK_AND_FORTH;
+    private int pendingRotationMode = SoundAndSettingsManager.ROTATION_MODE_FACE_TO_FACE;
     private boolean pendingWoodenPieces = true;
     private boolean pendingCameraLocked = false;
     private boolean pendingIntroSwoop = false;
+    private String pendingCaptureEffectMode = "knockoff";
+    private volatile WebViewAssetLoader assetLoader;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     public ChessBoard3DView(
@@ -100,8 +106,17 @@ public class ChessBoard3DView extends FrameLayout {
         webView.addJavascriptInterface(new Chess3DBridge(), "Chess3DBridge");
         webView.setWebViewClient(new WebViewClient() {
             @Override
-            public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return true;
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                WebViewAssetLoader loader = assetLoader;
+                if (loader != null && request != null) {
+                    return loader.shouldInterceptRequest(request.getUrl());
+                }
+                return super.shouldInterceptRequest(view, request);
             }
         });
         webView.setWebChromeClient(new WebChromeClient() {
@@ -149,7 +164,14 @@ public class ChessBoard3DView extends FrameLayout {
             return false;
         }
         File boardDir = Board3DDownloader.getBoard3DDir(getContext());
-        String baseUrl = "file://" + boardDir.getAbsolutePath() + "/";
+        if (!boardDir.exists()) {
+            boardDir.mkdirs();
+        }
+        assetLoader = new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(getContext()))
+                .addPathHandler("/board3d/", new WebViewAssetLoader.InternalStoragePathHandler(getContext(), boardDir))
+                .build();
+        String baseUrl = "https://appassets.androidplatform.net/assets/";
         sceneLoaded = true;
         sceneReady = false;
         webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
@@ -219,36 +241,54 @@ public class ChessBoard3DView extends FrameLayout {
     // =========================================================================
 
     public void syncFromGame(String fen, String lastMoveUci, boolean whiteInCheck, boolean blackInCheck) {
+        String actor = (game != null && lastMoveUci != null && !lastMoveUci.isEmpty())
+                ? game.resolveMoveActorCode(game.getLastMoveRecord())
+                : "";
+        syncFromGame(fen, lastMoveUci, whiteInCheck, blackInCheck, actor);
+    }
+
+    public void syncFromGame(String fen, String lastMoveUci, boolean whiteInCheck, boolean blackInCheck, String moveActor) {
         selectedRow = -1;
         selectedCol = -1;
         pendingFen = fen != null ? fen : "";
         pendingLastMoveUci = lastMoveUci != null ? lastMoveUci : "";
         pendingWhiteInCheck = whiteInCheck;
         pendingBlackInCheck = blackInCheck;
+        pendingMoveActor = moveActor != null ? moveActor : "";
 
         if (!sceneReady) return;
         String js = "window.Chess3D && window.Chess3D.syncFromGame("
                 + JSONObject.quote(pendingFen) + ","
                 + JSONObject.quote(pendingLastMoveUci) + ","
                 + whiteInCheck + ","
-                + blackInCheck + ");";
+                + blackInCheck + ","
+                + JSONObject.quote(pendingMoveActor) + ");";
         evalJs(js);
     }
 
     public void animateMove(String uciMove, String newFen, boolean whiteInCheck, boolean blackInCheck) {
+        String actor = (game != null && uciMove != null && !uciMove.isEmpty())
+                ? game.resolveMoveActorCode(game.getLastMoveRecord())
+                : "";
+        animateMove(uciMove, newFen, whiteInCheck, blackInCheck, actor);
+    }
+
+    public void animateMove(String uciMove, String newFen, boolean whiteInCheck, boolean blackInCheck, String moveActor) {
         selectedRow = -1;
         selectedCol = -1;
         pendingFen = newFen != null ? newFen : "";
         pendingLastMoveUci = uciMove != null ? uciMove : "";
         pendingWhiteInCheck = whiteInCheck;
         pendingBlackInCheck = blackInCheck;
+        pendingMoveActor = moveActor != null ? moveActor : "";
 
         if (!sceneReady) return;
         String js = "window.Chess3D && window.Chess3D.animateMove("
                 + JSONObject.quote(pendingLastMoveUci) + ","
                 + JSONObject.quote(pendingFen) + ","
                 + whiteInCheck + ","
-                + blackInCheck + ");";
+                + blackInCheck + ","
+                + JSONObject.quote(pendingMoveActor) + ");";
         evalJs(js);
     }
 
@@ -319,18 +359,21 @@ public class ChessBoard3DView extends FrameLayout {
                 sceneReady = true;
                 evalJs("window.Chess3D && window.Chess3D.setTouchLocked(" + touchLocked + ");");
                 evalJs("window.Chess3D && window.Chess3D.setWoodenPieces(" + pendingWoodenPieces + ");");
+                evalJs("window.Chess3D && window.Chess3D.setCaptureEffectMode("
+                        + JSONObject.quote(pendingCaptureEffectMode) + ");");
                 evalJs("window.Chess3D && window.Chess3D.setCameraLocked(" + pendingCameraLocked + ");");
                 evalJs("window.Chess3D && window.Chess3D.setCameraForTurn("
                         + pendingCameraWhiteSide + ",true,"
                         + pendingRotationMode + ");");
                 if (pendingFen != null && !pendingFen.isEmpty()) {
-                    syncFromGame(pendingFen, pendingLastMoveUci, pendingWhiteInCheck, pendingBlackInCheck);
+                    syncFromGame(pendingFen, pendingLastMoveUci, pendingWhiteInCheck, pendingBlackInCheck, pendingMoveActor);
                 } else if (game != null) {
                     chessGame.MoveAnalysisRecord lastRec = game.getLastMoveRecord();
                     String lastUci = (lastRec != null && lastRec.playedMoveUci != null) ? lastRec.playedMoveUci : "";
+                    String actor = game.resolveMoveActorCode(lastRec);
                     boolean wCheck = !game.isFreestyleMode() && game.isKingInCheck(true);
                     boolean bCheck = !game.isFreestyleMode() && game.isKingInCheck(false);
-                    syncFromGame(game.toFEN(), lastUci, wCheck, bCheck);
+                    syncFromGame(game.toFEN(), lastUci, wCheck, bCheck, actor);
                 }
                 if (pendingIntroSwoop) {
                     pendingIntroSwoop = false;
@@ -342,6 +385,27 @@ public class ChessBoard3DView extends FrameLayout {
         @JavascriptInterface
         public void onSquareTapped(final int row, final int col) {
             mainHandler.post(() -> handleSquareTap(row, col));
+        }
+
+        @JavascriptInterface
+        public void onCaptureImpact() {
+            mainHandler.post(() -> {
+                if (settingsManager != null) {
+                    settingsManager.vibrate(48);
+                }
+            });
+        }
+    }
+
+    /**
+     * Switches the 3D capture animation effect ("knockoff" default, or "shatter" burst).
+     */
+    public void setCaptureEffectMode(String mode) {
+        String normalized = "shatter".equalsIgnoreCase(mode) ? "shatter" : "knockoff";
+        this.pendingCaptureEffectMode = normalized;
+        if (sceneReady) {
+            evalJs("window.Chess3D && window.Chess3D.setCaptureEffectMode("
+                    + JSONObject.quote(normalized) + ");");
         }
     }
 

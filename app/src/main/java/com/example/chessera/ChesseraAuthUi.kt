@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -86,7 +88,11 @@ fun ProfileAccountActionSection(
     onDisconnectLichess: () -> Unit
 ) {
     val primaryText = uiPrimaryText()
-    val secondaryText = uiSecondaryText()
+    val secondaryText = iosGrayText()
+    val sysBlue = iosBlue()
+    val sysGreen = iosGreen()
+    val sysRed = iosRed()
+    val sysOrange = iosOrange()
 
     Column(
         modifier = Modifier
@@ -102,8 +108,8 @@ fun ProfileAccountActionSection(
                 modifier = Modifier
                     .weight(1f)
                     .liquidBouncyClick(pressedScale = 0.96f, onClick = onOpenManageProfile)
-                    .background(uiChipBg(), RoundedCornerShape(14.dp))
-                    .border(1.dp, accentColor.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
+                    .background(iosControlBg(), RoundedCornerShape(14.dp))
+                    .border(1.dp, iosHairlineBorder(), RoundedCornerShape(14.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -123,14 +129,13 @@ fun ProfileAccountActionSection(
                     modifier = Modifier
                         .weight(1f)
                         .liquidBouncyClick(pressedScale = 0.96f, onClick = onOpenPlayLichess)
-                        .background(Color(0xFF30D158).copy(alpha = 0.22f), RoundedCornerShape(14.dp))
-                        .border(1.dp, Color(0xFF30D158).copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                        .background(sysGreen, RoundedCornerShape(14.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Play Lichess",
-                        color = primaryText,
+                        color = Color.White,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = fontFamily,
@@ -145,14 +150,13 @@ fun ProfileAccountActionSection(
                         .liquidBouncyClick(pressedScale = 0.96f) {
                             if (!isBusy) onLoginWithLichess()
                         }
-                        .background(Color(0xFF0A84FF).copy(alpha = 0.24f), RoundedCornerShape(14.dp))
-                        .border(1.dp, Color(0xFF0A84FF).copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                        .background(sysBlue, RoundedCornerShape(14.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = if (isBusy) "Connecting..." else "Login with Lichess",
-                        color = primaryText,
+                        color = Color.White,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = fontFamily,
@@ -167,8 +171,8 @@ fun ProfileAccountActionSection(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF30D158).copy(alpha = 0.10f), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0xFF30D158).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .background(iosGroupedCardBg(), RoundedCornerShape(14.dp))
+                    .border(1.dp, iosHairlineBorder(), RoundedCornerShape(14.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -198,13 +202,12 @@ fun ProfileAccountActionSection(
                         .liquidBouncyClick(pressedScale = 0.94f) {
                             if (!isBusy) onDisconnectLichess()
                         }
-                        .background(Color(0xFFF43F5E).copy(alpha = 0.20f), RoundedCornerShape(10.dp))
-                        .border(1.dp, Color(0xFFF43F5E).copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                        .background(sysRed, RoundedCornerShape(10.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = "Disconnect",
-                        color = primaryText,
+                        color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = fontFamily
@@ -215,8 +218,8 @@ fun ProfileAccountActionSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFFFD60A).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                        .border(1.dp, Color(0xFFFFD60A).copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .background(sysOrange.copy(alpha = 0.16f).compositeOver(iosGroupedCardBg()), RoundedCornerShape(12.dp))
+                        .border(1.dp, sysOrange.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -234,13 +237,12 @@ fun ProfileAccountActionSection(
                             .liquidBouncyClick(pressedScale = 0.95f) {
                                 if (!isBusy) onLoginWithLichess()
                             }
-                            .background(Color(0xFF0A84FF).copy(alpha = 0.30f), RoundedCornerShape(10.dp))
-                            .border(1.dp, Color(0xFF0A84FF), RoundedCornerShape(10.dp))
+                            .background(sysBlue, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "Reconnect Lichess",
-                            color = primaryText,
+                            color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = fontFamily
@@ -281,13 +283,15 @@ fun ManageProfileSubPageContent(
     onDisconnectLichess: () -> Unit
 ) {
     val primaryText = uiPrimaryText()
-    val secondaryText = uiSecondaryText()
+    val secondaryText = iosGrayText()
+    val sysBlue = iosBlue()
+    val sysGreen = iosGreen()
     val cardRadius = if (lowProcessorAmoledMode) 20.dp else 24.dp
-    val backTintColor = if (lowProcessorAmoledMode) Color(0xFFD71921) else Color(0xFF4AA8FF)
-    val backTintInt = if (lowProcessorAmoledMode) {
-        android.graphics.Color.parseColor("#D71921")
+    val backTintColor = sysBlue
+    val backTintInt = if (isNothingLightTheme()) {
+        android.graphics.Color.parseColor("#007AFF")
     } else {
-        android.graphics.Color.parseColor("#4AA8FF")
+        android.graphics.Color.parseColor("#0A84FF")
     }
 
     var nameInput by remember(localProfile.displayName) { mutableStateOf(localProfile.displayName) }
@@ -304,7 +308,6 @@ fun ManageProfileSubPageContent(
         Row(
             modifier = Modifier
                 .liquidBouncyClick(pressedScale = 0.90f, highlightCornerRadius = 50.dp) {
-                    settingsManager.playClickSound()
                     onBackToProfile()
                 }
                 .ios26LiquidGlass(
@@ -348,7 +351,7 @@ fun ManageProfileSubPageContent(
         )
     }
 
-    // 1. On-Device Identity Card
+    // 1. On-Device Identity Card (iPhone Settings Grouped Card Style)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -356,9 +359,12 @@ fun ManageProfileSubPageContent(
                 backdrop = backdrop,
                 shape = RoundedCornerShape(cardRadius),
                 cornerRadius = cardRadius,
-                tintColor = accentColor,
-                surfaceAlpha = 0.16f
+                tintColor = sysBlue,
+                surfaceAlpha = 0.16f,
+                isDarkModal = true
             )
+            .background(iosSheetBg(), RoundedCornerShape(cardRadius))
+            .border(1.dp, iosHairlineBorder(), RoundedCornerShape(cardRadius))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -401,14 +407,14 @@ fun ManageProfileSubPageContent(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(uiChipBg(), RoundedCornerShape(14.dp))
-                .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                .background(iosGroupedCardBg(), RoundedCornerShape(14.dp))
+                .border(1.dp, iosHairlineBorder(), RoundedCornerShape(14.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             if (nameInput.isEmpty()) {
                 Text(
                     text = "Player",
-                    color = secondaryText.copy(alpha = 0.55f),
+                    color = Color(0xFF8E8E93),
                     fontSize = 14.sp,
                     fontFamily = fontFamily
                 )
@@ -493,12 +499,12 @@ fun ManageProfileSubPageContent(
                             selectedBoardMode = mode
                         }
                         .background(
-                            if (active) Color(0xFF0A84FF).copy(alpha = 0.25f) else uiChipBg(),
+                            if (active) sysBlue.copy(alpha = 0.24f).compositeOver(iosGroupedCardBg()) else iosControlBg(),
                             RoundedCornerShape(12.dp)
                         )
                         .border(
                             width = 1.dp,
-                            color = if (active) Color(0xFF0A84FF) else Color.White.copy(alpha = 0.16f),
+                            color = if (active) sysBlue else iosHairlineBorder(),
                             shape = RoundedCornerShape(12.dp)
                         )
                         .padding(vertical = 10.dp),
@@ -518,7 +524,7 @@ fun ManageProfileSubPageContent(
         if (!savedBanner.isNullOrBlank()) {
             Text(
                 text = savedBanner!!,
-                color = Color(0xFF30D158),
+                color = sysGreen,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = fontFamily
@@ -535,14 +541,13 @@ fun ManageProfileSubPageContent(
                     onSaveLocalProfile(clean, selectedColorArgb, selectedBoardMode)
                     savedBanner = "Profile saved on device."
                 }
-                .background(Color(0xFF30D158).copy(alpha = 0.26f), RoundedCornerShape(14.dp))
-                .border(1.dp, Color(0xFF30D158).copy(alpha = 0.72f), RoundedCornerShape(14.dp))
+                .background(sysGreen, RoundedCornerShape(14.dp))
                 .padding(vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "Save Local Profile",
-                color = primaryText,
+                color = Color.White,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = fontFamily
@@ -560,9 +565,12 @@ fun ManageProfileSubPageContent(
                 backdrop = backdrop,
                 shape = RoundedCornerShape(cardRadius),
                 cornerRadius = cardRadius,
-                tintColor = accentColor,
-                surfaceAlpha = 0.15f
+                tintColor = sysBlue,
+                surfaceAlpha = 0.15f,
+                isDarkModal = true
             )
+            .background(iosSheetBg(), RoundedCornerShape(cardRadius))
+            .border(1.dp, iosHairlineBorder(), RoundedCornerShape(cardRadius))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -615,7 +623,11 @@ fun LichessConnectionCard(
     onDisconnect: () -> Unit
 ) {
     val primaryText = uiPrimaryText()
-    val secondaryText = uiSecondaryText()
+    val secondaryText = iosGrayText()
+    val sysBlue = iosBlue()
+    val sysGreen = iosGreen()
+    val sysRed = iosRed()
+    val sysOrange = iosOrange()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -623,15 +635,18 @@ fun LichessConnectionCard(
                 backdrop = backdrop,
                 shape = RoundedCornerShape(cardRadius),
                 cornerRadius = cardRadius,
-                tintColor = if (isLichessLinked) Color(0xFF30D158) else accentColor,
-                surfaceAlpha = 0.16f
+                tintColor = if (isLichessLinked) sysGreen else sysBlue,
+                surfaceAlpha = 0.16f,
+                isDarkModal = true
             )
+            .background(iosSheetBg(), RoundedCornerShape(cardRadius))
+            .border(1.dp, iosHairlineBorder(), RoundedCornerShape(cardRadius))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
             text = if (isLichessLinked) "LICHESS CONNECTED" else "OPTIONAL ONLINE PLAY",
-            color = if (isLichessLinked) Color(0xFF30D158) else secondaryText,
+            color = if (isLichessLinked) sysGreen else secondaryText,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp,
@@ -660,8 +675,8 @@ fun LichessConnectionCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFFFD60A).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                        .border(1.dp, Color(0xFFFFD60A).copy(alpha = 0.48f), RoundedCornerShape(12.dp))
+                        .background(sysOrange.copy(alpha = 0.16f).compositeOver(iosGroupedCardBg()), RoundedCornerShape(12.dp))
+                        .border(1.dp, sysOrange.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -679,13 +694,12 @@ fun LichessConnectionCard(
                             .liquidBouncyClick(pressedScale = 0.95f) {
                                 if (!isBusy) onLoginWithLichess()
                             }
-                            .background(Color(0xFF0A84FF).copy(alpha = 0.30f), RoundedCornerShape(10.dp))
-                            .border(1.dp, Color(0xFF0A84FF), RoundedCornerShape(10.dp))
+                            .background(sysBlue, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "Reconnect Lichess",
-                            color = primaryText,
+                            color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = fontFamily
@@ -696,7 +710,7 @@ fun LichessConnectionCard(
             if (!statusMessage.isNullOrBlank()) {
                 Text(
                     text = statusMessage,
-                    color = Color(0xFFFFD60A),
+                    color = sysOrange,
                     fontSize = 12.sp,
                     fontFamily = fontFamily
                 )
@@ -711,14 +725,14 @@ fun LichessConnectionCard(
                         .liquidBouncyClick(pressedScale = 0.96f) {
                             if (!isBusy) onRefreshProfile()
                         }
-                        .background(uiChipBg(), RoundedCornerShape(12.dp))
-                        .border(1.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                        .background(iosControlBg(), RoundedCornerShape(12.dp))
+                        .border(1.dp, iosHairlineBorder(), RoundedCornerShape(12.dp))
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = if (isBusy) "Syncing..." else "Refresh Ratings",
-                        color = primaryText,
+                        color = sysBlue,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = fontFamily
@@ -730,14 +744,13 @@ fun LichessConnectionCard(
                         .liquidBouncyClick(pressedScale = 0.96f) {
                             if (!isBusy) onDisconnect()
                         }
-                        .background(Color(0xFFF43F5E).copy(alpha = 0.22f), RoundedCornerShape(12.dp))
-                        .border(1.dp, Color(0xFFF43F5E).copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                        .background(sysRed, RoundedCornerShape(12.dp))
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Disconnect Lichess",
-                        color = primaryText,
+                        color = Color.White,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = fontFamily
@@ -763,8 +776,8 @@ fun LichessConnectionCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFFFD60A).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                        .border(1.dp, Color(0xFFFFD60A).copy(alpha = 0.48f), RoundedCornerShape(12.dp))
+                        .background(sysOrange.copy(alpha = 0.16f).compositeOver(iosGroupedCardBg()), RoundedCornerShape(12.dp))
+                        .border(1.dp, sysOrange.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -782,13 +795,12 @@ fun LichessConnectionCard(
                             .liquidBouncyClick(pressedScale = 0.95f) {
                                 if (!isBusy) onLoginWithLichess()
                             }
-                            .background(Color(0xFF0A84FF).copy(alpha = 0.30f), RoundedCornerShape(10.dp))
-                            .border(1.dp, Color(0xFF0A84FF), RoundedCornerShape(10.dp))
+                            .background(sysBlue, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "Reconnect Lichess",
-                            color = primaryText,
+                            color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = fontFamily
@@ -799,7 +811,7 @@ fun LichessConnectionCard(
             if (!statusMessage.isNullOrBlank()) {
                 Text(
                     text = statusMessage,
-                    color = Color(0xFFFF6961),
+                    color = sysRed,
                     fontSize = 12.sp,
                     fontFamily = fontFamily
                 )
@@ -810,14 +822,13 @@ fun LichessConnectionCard(
                     .liquidBouncyClick(pressedScale = 0.97f) {
                         if (!isBusy) onLoginWithLichess()
                     }
-                    .background(Color(0xFF0A84FF).copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0xFF0A84FF).copy(alpha = 0.78f), RoundedCornerShape(14.dp))
+                    .background(sysBlue, RoundedCornerShape(14.dp))
                     .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = if (isBusy) "Opening Browser..." else "Login with Lichess",
-                    color = primaryText,
+                    color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily
@@ -836,7 +847,8 @@ private fun ModeStatsSummaryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(uiChipBg(), RoundedCornerShape(12.dp))
+            .background(iosGroupedCardBg(), RoundedCornerShape(12.dp))
+            .border(1.dp, iosHairlineBorder(), RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -850,7 +862,7 @@ private fun ModeStatsSummaryRow(
         )
         Text(
             text = "${stats.wins}W / ${stats.losses}L / ${stats.draws}D",
-            color = uiSecondaryText(),
+            color = iosGrayText(),
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = fontFamily
@@ -877,7 +889,10 @@ fun AccountAuthLiquidGlassSheet(
     onDismiss: () -> Unit
 ) {
     val primaryText = uiPrimaryText()
-    val secondaryText = uiSecondaryText()
+    val secondaryText = iosGrayText()
+    val sysBlue = iosBlue()
+    val sysGreen = iosGreen()
+    val useInvertedGlass = !LocalLowProcessorAmoledMode.current
     var nameInput by remember(localProfile.displayName) { mutableStateOf(localProfile.displayName) }
     var colorArgb by remember(localProfile.accentColorArgb) { mutableIntStateOf(localProfile.accentColorArgb) }
     var savedMsg by remember { mutableStateOf<String?>(null) }
@@ -890,6 +905,7 @@ fun AccountAuthLiquidGlassSheet(
             .padding(horizontal = 18.dp, vertical = 24.dp),
         contentAlignment = Alignment.Center
     ) {
+        CompositionLocalProvider(LocalInvertedModalGlass provides useInvertedGlass) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -898,12 +914,15 @@ fun AccountAuthLiquidGlassSheet(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(28.dp),
                     cornerRadius = 28.dp,
-                    tintColor = accentColor,
+                    tintColor = sysBlue,
                     surfaceAlpha = 0.22f,
                     blurRadius = 28.dp,
                     refractionHeight = 14.dp,
-                    refractionAmount = 28.dp
+                    refractionAmount = 28.dp,
+                    isDarkModal = true
                 )
+                .background(iosSheetBg(), RoundedCornerShape(28.dp))
+                .border(1.dp, iosHairlineBorder(), RoundedCornerShape(28.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -942,7 +961,7 @@ fun AccountAuthLiquidGlassSheet(
                 LiquidGlassSymbolCircleButton(
                     backdrop = backdrop,
                     symbolName = AppleSymbolView.SYM_CLOSE,
-                    tintColor = accentColor,
+                    tintColor = if (isNothingLightTheme()) Color(0xFF111114) else Color.White,
                     size = 34.dp,
                     onClick = {
                         settingsManager.playClickSound()
@@ -955,8 +974,8 @@ fun AccountAuthLiquidGlassSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(uiChipBg(), RoundedCornerShape(14.dp))
-                    .border(1.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                    .background(iosGroupedCardBg(), RoundedCornerShape(14.dp))
+                    .border(1.dp, iosHairlineBorder(), RoundedCornerShape(14.dp))
                     .padding(horizontal = 14.dp, vertical = 11.dp)
             ) {
                 BasicTextField(
@@ -1003,7 +1022,7 @@ fun AccountAuthLiquidGlassSheet(
             if (!savedMsg.isNullOrBlank()) {
                 Text(
                     text = savedMsg!!,
-                    color = Color(0xFF30D158),
+                    color = sysGreen,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = fontFamily
@@ -1020,14 +1039,13 @@ fun AccountAuthLiquidGlassSheet(
                         onSaveDisplayNameAndColor(clean, colorArgb, localProfile.preferredBoardMode)
                         savedMsg = "Local profile updated"
                     }
-                    .background(uiChipBg(), RoundedCornerShape(14.dp))
-                    .border(1.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
+                    .background(sysBlue, RoundedCornerShape(14.dp))
                     .padding(vertical = 11.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Save Display Name & Accent",
-                    color = primaryText,
+                    color = Color.White,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily
@@ -1048,6 +1066,7 @@ fun AccountAuthLiquidGlassSheet(
                 onRefreshProfile = onRefreshLichessAccount,
                 onDisconnect = onDisconnectLichess
             )
+        }
         }
     }
 }

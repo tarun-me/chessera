@@ -1,35 +1,72 @@
-# Chessera ♟️
+<p align="center">
+  <img src="docs/chessera-logo.png" alt="Chessera Logo" width="140" />
+</p>
 
-Chessera is a clean, fast Android chess app built for people who love playing chess without clutter, ads, or bloated downloads. Whether you want a serious match against Stockfish 19 offline on a flight, a quick pass-and-play game across the table with a friend, or a live online match using a room code, Chessera keeps everything smooth and responsive.
+<h1 align="center">Chessera</h1>
 
-Built and maintained by **[@tarun-me](https://github.com/tarun-me)**.
+<p align="center">
+  <strong>A refined, ad-free Android chess app featuring dual iOS 26 Liquid Glass &amp; Minimal UI modes, offline Stockfish/Lozza engines, and Lichess-powered online multiplayer.</strong>
+</p>
 
----
-
-## Why Chessera?
-
-Most mobile chess apps either lock basic move review behind subscriptions or struggle to run smoothly on older phones. Chessera was designed around three simple ideas:
-
-1. **Play anywhere, online or completely offline.** Built-in engines work out of the box with zero internet connection, and stronger UCI engines (like Stockfish 19) or the 3D WebGL board can be downloaded on demand whenever you want them—and deleted anytime to save storage.
-2. **Looks great on flagships, stays fast on budget phones.** Modern Android 12+ devices get real-time translucent Liquid Glass surfaces, while Android 7–11 and budget devices automatically run a crisp, zero-lag Minimal Mode. Phones, foldables, and tablets are all supported in a single universal APK.
-3. **Self-updating right inside the app.** When a new version drops on GitHub Releases, Chessera shows what changed right inside the app and lets you update in one tap, skip that version, or check manually anytime under **Settings → About**.
+<p align="center">
+  Built and maintained by <a href="https://github.com/tarun-me">@tarun-me</a> • 100% FOSS &amp; F-Droid Friendly • Android 7.0 – 17
+</p>
 
 ---
 
-## What's Inside
+## Introduction
 
-- **Multiple Ways to Play**
-  - **Solo vs Chess Engines:** Progress through 6 unlockable difficulty tiers across built-in offline bots (*Novice Buddy*, *Casual Club Bot*, *Sharp Tactician*) and downloadable UCI engines (*Stockfish 19*, *Stockfish 10 Lite*, *Lozza*).
-  - **Online Rooms & Friends:** Sign in with Google or `@username` + email to add friends, see who is online, send live match invites, or jump into a match instantly with a room code. Prefer not to make an account? Guest mode works locally anytime.
-  - **Pass & Play (2P) & Freestyle Sandbox:** Play over the board on one device (with optional opposite-facing pieces or 3D camera rotation), or set up custom positions freely in Freestyle mode.
-- **Post-Game Move Review**
-  - Step through your finished games move by move with centipawn evaluation, player accuracy percentages, move classifications (`!!`, `!`, `?!`, `?`, `??`), and best-line arrows on both the 2D and 3D boards.
-- **Full FIDE Rules**
-  - Castling, en passant, interactive pawn promotion (Queen, Rook, Bishop, Knight), check/checkmate, stalemate, fifty-move rule, threefold repetition, and insufficient material detection.
-- **Deep Customization**
-  - **8 Board Themes & 9 Piece Styles** (Neo, CBurnett, Merida, Wood, Royal Gold, Alpha, Crystal, Minimal, Disc).
-  - **Customizable Profile Banner, App Logo & Opening Intro:** Pick your favorite gradient backdrop, chess piece, color, and piece style—and mirror it across your profile, app logo, and launch animation.
-  - **Custom Synthesized Wooden Audio:** Realistic offline wooden piece sounds and tuned haptics generated in real time.
+Most mobile chess apps lock game review behind paywalls, flood screens with clutter, or feel sluggish on mid-range hardware. **Chessera** focuses on a cleaner, calmer, better-crafted chess UI and fast gameplay:
+
+- **Two Purpose-Built Visual Experiences:**
+  - **iOS 26 Liquid Glass UI:** Real-time refractive translucent glass cards, layered depth, dynamic warm wood palettes matched to your board finish, and fluid spring motion on modern devices.
+  - **Minimal UI Mode:** Crisp, zero-blur matte Dark &amp; Light Minimal themes designed for battery life, distraction-free focus, and snappy performance on older or lower-RAM phones.
+- **Lichess Online Engine &amp; Multiplayer:** Connect with **Lichess OAuth2 PKCE** (tokens encrypted on-device with `AndroidKeyStore`) to queue Rapid &amp; Classical matchmaking pools, browse online friends, send direct challenges, or share Room Codes &amp; Open Web links—with zero Firebase, zero Google Play Services, and zero tracking SDKs.
+- **Play Offline Anywhere:** Includes built-in bots plus downloadable UCI engines (**Stockfish 19**, **Stockfish 10 Lite**, **Lozza**) and an optional **WebGL 3D Chessboard** pack—downloadable on demand and removable anytime.
+
+---
+
+## What's New in v2.7.1 &amp; Recent Releases
+
+- **Dual Liquid Glass &amp; Minimal UI Refinement:**
+  - Redesigned **Play on Lichess** popups, segmented Multiplayer tabs (`Quick Match | Friends | Room Code`), Friend Invite sheets, and iPhone-inspired color accents for crisp button contrast in both dark and light themes.
+  - Silenced redundant click audio when switching bottom tabs and Settings/Profile sub-tabs while keeping board, capture, and check audio tactile.
+- **3D Chessboard &amp; Silky-Smooth Staunton Pieces:**
+  - Replaced flat procedural geometry with smooth `SplineCurve` lathe silhouettes, sculpted Staunton Knights, mitered Bishops, crenellated Rooks, and optional drop-in `.glb` / `.stl` piece loading offline via `WebViewAssetLoader`.
+  - Tuned `ACESFilmicToneMapping`, three-point studio lighting (warm key + hemisphere fill + cool back-rim), matte-satin ivory/walnut PBR materials, and dark felt base rings for sharp piece silhouettes on every square.
+  - Added physical 3D capture animations (**Knock-Off + Dust Sparks** &amp; **Shatter Burst** with micro camera shake &amp; haptics) and made **Face-to-Face** the default 3D Pass &amp; Play camera orientation.
+- **App Logo &amp; Opening Intro Sync (`Match Board &amp; Pieces Style`):**
+  - The customizable App Logo and Launch Animation now mirror your active **Board Style** and **Chess Pieces Style** automatically while keeping your chosen King/Queen/Knight emblem &amp; piece color.
+- **Offline Settings Export &amp; Import (`Settings → Backup &amp; Restore`):**
+  - Export and restore your board theme, piece style, 3D camera options, sound, haptics, and local profile setup as a portable `.json` file (`chessera_settings_v1`) via Android's Storage Access Framework—offline and without touching private OAuth tokens.
+- **Player Progression, Origin Markers &amp; Lichess Room Upgrades:**
+  - Local player profile progression (`ChesseraAchievementsUi` XP levels &amp; medals), local SQLite match history (`LocalHistoryDb`), post-game move evaluation with best-move arrows, and starting-square departure markers (`YOU` / `OPP` / `W` / `B`).
+  - Lichess Fair-Play guard automatically disables engine hints and Undo during rated/online Lichess games.
+
+---
+
+## Challenges Faced &amp; How We Fixed Them
+
+Building a multi-engine 2D/3D chess client with zero proprietary SDKs surfaced several real engineering challenges:
+
+1. **Release R8 `IllegalAccessError` Crash (`v2.7` Hotfix):**
+   - *Problem:* Release builds minified with R8 hit an `IllegalAccessError` involving `packageScope` Kotlin/OkHttp internals at runtime.
+   - *Fix:* Added explicit `-keep` rules in `app/src/main/keepRules/rules.keep` and aligned `app/build.gradle.kts` shrinking rules cleanly.
+2. **Android WebView Blocking Local 3D Assets (`CORS` / `file://`):**
+   - *Problem:* Loading Three.js helpers and local `.glb` / `.stl` piece meshes over `file:///android_asset/` failed CORS security checks inside Android `WebView`.
+   - *Fix:* Integrated `androidx.webkit` `WebViewAssetLoader` in `ChessBoard3DView.java` so local assets serve securely from `https://appassets.androidplatform.net/assets/` 100% offline.
+3. **3D White Piece Highlight Blowout &amp; Low Contrast Silhouettes:**
+   - *Problem:* Top-down lighting clipped white ivory pieces to flat `#FFFFFF` while dark walnut pieces blended into dark squares.
+   - *Fix:* Recalibrated `ACESFilmicToneMapping` exposure (`0.88`), switched pieces to matte-satin ivory/walnut PBR roughness, introduced three-point studio lighting (45° front key + hemisphere fill + cool back rim), softened square contrast, and thickened dark felt base rings (`#1B201E`).
+4. **ANR Freezes &amp; Smooth Responsive Navigation:**
+   - *Problem:* Heavy synchronous UI updates during transitions and active engine/timer work risked ANR responsiveness stalls.
+   - *Fix:* Audited main-thread lifecycle tickers (`MainActivity.java`) and UI state updates, kept heavy evaluation off the main thread, and removed distracting click audio on tab/sub-tab switches.
+5. **OTA Update `"App not installed as package appears to be invalid"`:**
+   - *Problem:* Local debug APKs signed with a different debug keystore clashed with GitHub Release APKs signed with the release key, causing Android's installer to reject OTA upgrades.
+   - *Fix:* Guarded `.github/workflows/release.yml` against publishing unsigned APKs and configured `app/build.gradle.kts` to sign debug builds with the same `keystore.properties` key locally *(note: users migrating once from an older mismatched-key APK should uninstall first before installing `v2.7.1`)*.
+6. **Zero-Backend Offline Settings Backup Without External Dependencies:**
+   - *Problem:* Supporting full settings export/import on Android while avoiding external dependencies or JVM/Android `org.json` test issues.
+   - *Fix:* Implemented a lightweight pure-Java JSON codec (`SettingsBackupCodec.java`) paired with Android Storage Access Framework (`CreateDocument` / `OpenDocument`) and full JVM unit tests.
 
 ---
 
@@ -40,14 +77,15 @@ Most mobile chess apps either lock basic move review behind subscriptions or str
 | **Android Versions** | Android 7.0 Nougat (API 24) up to Android 17 (API 37) |
 | **Form Factors** | Compact phones, standard phones, foldables, and tablets |
 | **Architectures** | Universal APK (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`) |
-| **Low-End Optimization** | Automatic Minimal Mode default on Android 11 and below |
+| **Low-End Optimization** | Automatic Minimal Mode defaults on Android 11 and below / &lt;3 GB RAM |
 
 ---
 
-## Installing & Updating
+## Installing &amp; Updating
 
-1. Grab the latest `Chessera-vX.Y.Z-universal.apk` from the [**Releases**](https://github.com/tarun-me/chessera/releases) page and install it on your Android device.
-2. From then on, you don't need to visit a browser to update—whenever a new release is published, Chessera will show an **Update Available** prompt with the upgrade notes so you can install directly, cancel, or skip a version. You can also tap **Settings → About → Check Update** anytime.
+1. Download the latest `Chessera-v2.7.1-universal.apk` from [**GitHub Releases**](https://github.com/tarun-me/chessera/releases) and install it on your Android device.
+2. Future updates work directly inside the app via **Settings → About → Check Update** (with release notes, one-tap download, and version-skip support).
+3. *Note on upgrading from older test builds:* If Android shows *"App not installed as package appears to be invalid"*, uninstall the older mismatched-signature build first and do a clean install of `v2.7.1`.
 
 ---
 
@@ -58,28 +96,21 @@ Most mobile chess apps either lock basic move review behind subscriptions or str
    git clone https://github.com/tarun-me/chessera.git
    cd chessera
    ```
-2. *(Optional — Online Multiplayer & Google Sign-In)*:
-   - Offline gameplay, 2D/3D boards, and engine downloads compile and run **without** `google-services.json`.
-   - To enable Firebase Auth and Cloud Firestore online rooms on your own build, create a free Firebase Spark project, enable Authentication (Google, Email/Password, Anonymous) and Firestore, and place your `google-services.json` inside `app/google-services.json`.
-3. Build and install:
+2. Build and run unit tests (no proprietary SDKs or `google-services.json` required—offline bots, 2D/3D boards, and Lichess OAuth2 PKCE work directly out of the box):
    ```bash
-   ./gradlew :app:assembleDebug
+   ./gradlew :app:testDebugUnitTest :app:assembleDebug
    ```
 
 ### Publishing an Auto-Update Release (Maintainer)
-Pushing a version tag (e.g. `v2.7.0`) after bumping `versionCode` and `versionName` in `app/build.gradle.kts` triggers `.github/workflows/release.yml` to build and attach the signed universal APK to GitHub Releases. To keep OTA signatures identical between local and CI builds, add these repository secrets in GitHub (**Settings → Secrets and variables → Actions**):
-- `SIGNING_KEY_BASE64` (`base64 -i keystore/chessera-release.jks | tr -d '\n'`)
-- `SIGNING_STORE_PASSWORD`
-- `SIGNING_KEY_ALIAS`
-- `SIGNING_KEY_PASSWORD`
-- `GOOGLE_SERVICES_JSON` *(contents of `app/google-services.json`)*
+Bump `versionCode` and `versionName` in `app/build.gradle.kts`, push your commit, and push a version tag (e.g. `v2.7.1`) to trigger `.github/workflows/release.yml`, which runs unit tests, builds a universal release APK signed via repository secrets (`SIGNING_KEY_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`), and publishes the GitHub Release.
 
 ---
 
-## Credits & Open-Source Notices
+## Credits &amp; Open-Source Notices
 
 - **Developer:** [@tarun-me](https://github.com/tarun-me)
+- **Online Chess Platform &amp; API:** [Lichess](https://lichess.org/) Open Board &amp; Challenge API (OAuth2 PKCE)
 - **Chess Engines:** [Stockfish](https://stockfishchess.org/) (GNU GPL v3), [Lozza](https://github.com/op12no2/lozza) (MIT)
-- **3D Rendering & Glass Effects:** [Three.js](https://threejs.org/) (MIT), [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) (Apache 2.0)
+- **3D Rendering &amp; Glass Effects:** [Three.js](https://threejs.org/) (MIT), [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) (Apache 2.0)
 
 If you enjoy playing on Chessera, consider dropping a ⭐ on the [repository](https://github.com/tarun-me/chessera)!

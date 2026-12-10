@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="18 18 72 72">
+  <defs>
+    <clipPath id="squircle">
+      <rect x="18" y="18" width="72" height="72" rx="16" ry="16"/>
+    </clipPath>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5D2F18"/>
+      <stop offset="52%" stop-color="#2B1309"/>
+      <stop offset="100%" stop-color="#7B4323"/>
+    </linearGradient>
+    <radialGradient id="spotGrad" cx="54" cy="54" r="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F3BA6B" stop-opacity="0.40"/>
+      <stop offset="55%" stop-color="#F3BA6B" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#F3BA6B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="crownGrad" x1="40" y1="39" x2="68" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#F7EAD4"/>
+      <stop offset="100%" stop-color="#E4CA9E"/>
+    </linearGradient>
+    <linearGradient id="stemGrad" x1="42" y1="56" x2="66" y2="65" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFCF5"/>
+      <stop offset="100%" stop-color="#E6CFA8"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#squircle)">
+    <rect x="0" y="0" width="108" height="108" fill="url(#bgGrad)"/>
+    <rect x="0" y="0" width="18" height="18" fill="#F5DFBA" fill-opacity="0.08"/>
+    <rect x="36" y="0" width="18" height="18" fill="#F5DFBA" fill-opacity="0.06"/>
+    <rect x="72" y="0" width="18" height="18" fill="#F5DFBA" fill-opacity="0.06"/>
+    <rect x="18" y="18" width="18" height="18" fill="#F5DFBA" fill-opacity="0.07"/>
+    <rect x="54" y="18" width="18" height="18" fill="#F5DFBA" fill-opacity="0.07"/>
+    <rect x="36" y="36" width="18" height="18" fill="#F5DFBA" fill-opacity="0.07"/>
+    <rect x="72" y="36" width="18" height="18" fill="#F5DFBA" fill-opacity="0.07"/>
+    <rect x="18" y="54" width="18" height="18" fill="#F5DFBA" fill-opacity="0.07"/>
+    <rect x="54" y="54" width="18" height="18" fill="#F5DFBA" fill-opacity="0.07"/>
+    <rect x="36" y="72" width="18" height="18" fill="#F5DFBA" fill-opacity="0.07"/>
+    <rect x="72" y="72" width="18" height="18" fill="#F5DFBA" fill-opacity="0.06"/>
+    <rect x="0" y="0" width="108" height="108" fill="url(#spotGrad)"/>
+    <circle cx="54" cy="54" r="29" fill="#000000" fill-opacity="0.21" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.4"/>
+    <ellipse cx="54" cy="76.5" rx="16" ry="3.2" fill="#000000" fill-opacity="0.25"/>
+    <path d="M52.4,28.5h3.2v3.6h3.6v3.1h-3.6v4.0h-3.2v-4.0h-3.6v-3.1h3.6z" fill="#FFFBF2" stroke="#24140B" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M42.5,56.5 C37.2,50.5 36.8,42.5 43.2,40.4 C47.2,39.1 51.2,41.6 54,44.8 C56.8,41.6 60.8,39.1 64.8,40.4 C71.2,42.5 70.8,50.5 65.5,56.5 Z" fill="url(#crownGrad)" stroke="#24140B" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M49.2,55.8 C48.8,47.2 51.2,38.8 54,38.8 C56.8,38.8 59.2,47.2 58.8,55.8 Z" fill="#FFFDF9" stroke="#24140B" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M42.0,56.2 h24.0 l-2.2,8.4 h-19.6 z" fill="url(#stemGrad)" stroke="#24140B" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M41.2,55.2 h25.6 a1.8,1.8 0 0,1 0,3.6 h-25.6 a1.8,1.8 0 0,1 0,-3.6 z" fill="#F3BA6B" stroke="#24140B" stroke-width="1.1"/>
+    <path d="M40.5,64.6 h27.0 l2.5,5.0 h-32.0 z" fill="#F9EFE0" stroke="#24140B" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M37.0,69.6 h34.0 a2.4,2.4 0 0,1 2.4,2.4 v2.2 a1.8,1.8 0 0,1 -1.8,1.8 h-35.2 a1.8,1.8 0 0,1 -1.8,-1.8 v-2.2 a2.4,2.4 0 0,1 2.4,-2.4 z" fill="#ECD9B8" stroke="#24140B" stroke-width="1.4" stroke-linejoin="round"/>
+    <rect x="18.6" y="18.6" width="70.8" height="70.8" rx="15.5" ry="15.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.2"/>
+  </g>
+</svg>

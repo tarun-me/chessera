@@ -53,9 +53,23 @@ public class MainActivity extends AppCompatActivity {
     private boolean isPlayingGame = false;
     private int aiRequestId = 0;
     private static final long AI_MIN_THINK_PAUSE_MS = 420L;
+    private static final long PLAY_TIME_TICK_INTERVAL_MS = 5000L;
     private volatile long aiMoveRequestedAtMs = 0L;
+    private long lastPlayTimeTickMs = 0L;
     private final ExecutorService fallbackAiExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable playTimeTickerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isPlayingGame || !isActivityInForeground || game == null || game.isGameOver()
+                    || (uiController != null && uiController.isPostGameReviewMode())) {
+                lastPlayTimeTickMs = 0L;
+                return;
+            }
+            flushActivePlayTime(true);
+            mainHandler.postDelayed(this, PLAY_TIME_TICK_INTERVAL_MS);
+        }
+    };
 
     // Stockfish UCI Evaluation Tracking (normalized from White's perspective)
     private volatile boolean activeSearchIsWhiteTurn = true;
@@ -211,7 +225,7 @@ public class MainActivity extends AppCompatActivity {
 
         uiController.setBoard3DInstalled(Board3DDownloader.isInstalled(this));
         wireLocalAndLichessUiCallbacks();
-        refreshLocalProfileAndHistoryUi();
+        refreshLocalProfileAndHistoryUi(false);
         if (lichessAuthManager.isLinked()) {
             uiController.setLichessLinked(true);
             uiController.setLichessAccountSummary(lichessAuthManager.getCachedSummary());
@@ -432,6 +446,7 @@ public class MainActivity extends AppCompatActivity {
                 int currentLevel = settingsManager.getAiDifficulty();
                 int maxBefore = settingsManager.getMaxUnlockedLevel(engineId);
                 if (!usedUndoInCurrentMatch) {
+                    localProfileManager.recordNoUndoAiWin();
                     if (settingsManager.unlockNextLevelForEngine(engineId, currentLevel)) {
                         String nextLabel = SoundAndSettingsManager.getDifficultyLabel(currentLevel + 1);
                         String engName = EngineDownloader.findEngineById(engineId).displayName;
@@ -456,6 +471,8 @@ public class MainActivity extends AppCompatActivity {
                 : (game.isPassAndPlayMode()
                     ? "Player 2"
                     : EngineDownloader.findEngineById(settingsManager.getSelectedEngineId()).displayName);
+        localProfileManager.recordBestWinStreak(settingsManager.getWinStreak());
+        flushActivePlayTime(false);
         localProfileManager.recordOutcome(storageMode, pgnResult, true);
         localHistoryDb.insertGame(
                 whitePlayer,
@@ -466,10 +483,11 @@ public class MainActivity extends AppCompatActivity {
                 game.toFEN(),
                 System.currentTimeMillis()
         );
-        refreshLocalProfileAndHistoryUi();
+        refreshLocalProfileAndHistoryUi(true);
     }
 
     private void handlePlayerMoveCompleted(String fen, boolean isGameOver, String statusMsg, boolean from3DBoard) {
+        localProfileManager.recordPlayerMove(uiController != null && uiController.is3DBoardMode());
         if (from3DBoard) {
             chessBoardView.refreshBoard();
         } else if (chessBoard3DView != null) {
@@ -488,9 +506,7 @@ public class MainActivity extends AppCompatActivity {
         uiController.setTurnStatusText(chessBoardView.buildStatusText());
         uiController.bumpBoardMoveVersion();
         uiController.setHasCompletedGameAnalysis(false);
-        if (uiController.isPostGameReviewMode()) {
-            syncReviewUiWithGame(true);
-        }
+        syncReviewUiWithGame(true);
 
         if (settingsManager.isAutoSaveEnabled()) {
             if (isGameOver) {
@@ -520,6 +536,8 @@ public class MainActivity extends AppCompatActivity {
             recordCompletedGameResult();
             mainHandler.postDelayed(() -> uiController.setGameOverMessage(statusMsg), 350);
             return;
+        } else {
+            refreshLocalProfileAndHistoryUi(true);
         }
 
         if (game.isPassAndPlayMode()) {
@@ -700,7 +718,7 @@ public class MainActivity extends AppCompatActivity {
         }
         int rotMode = (settingsManager != null)
                 ? settingsManager.getBoard3DRotationMode()
-                : SoundAndSettingsManager.ROTATION_MODE_BACK_AND_FORTH;
+                : SoundAndSettingsManager.ROTATION_MODE_FACE_TO_FACE;
         chessBoard3DView.setCameraForTurn(faceWhite, instant, rotMode);
     }
 
@@ -715,7 +733,10 @@ public class MainActivity extends AppCompatActivity {
         chessBoard3DView.setReviewPreviewActive(false);
         boolean wCheck = !game.isFreestyleMode() && game.isKingInCheck(true);
         boolean bCheck = !game.isFreestyleMode() && game.isKingInCheck(false);
-        chessBoard3DView.syncFromGame(game.toFEN(), lastUci != null ? lastUci : "", wCheck, bCheck);
+        String moveActor = (lastUci != null && !lastUci.isEmpty())
+                ? game.resolveMoveActorCode(game.getLastMoveRecord())
+                : "";
+        chessBoard3DView.syncFromGame(game.toFEN(), lastUci != null ? lastUci : "", wCheck, bCheck, moveActor);
     }
 
     private void animate3DBoardEngineMove(String uciMove) {
@@ -723,16 +744,19 @@ public class MainActivity extends AppCompatActivity {
         chessBoard3DView.setReviewPreviewActive(false);
         boolean wCheck = !game.isFreestyleMode() && game.isKingInCheck(true);
         boolean bCheck = !game.isFreestyleMode() && game.isKingInCheck(false);
-        chessBoard3DView.animateMove(uciMove, game.toFEN(), wCheck, bCheck);
+        String moveActor = game.resolveMoveActorCode(game.getLastMoveRecord());
+        chessBoard3DView.animateMove(uciMove, game.toFEN(), wCheck, bCheck, moveActor);
     }
 
     private void sync3DBoardForHistoricalReview(chessGame.MoveAnalysisRecord record, String startBoardSerialized) {
         if (chessBoard3DView == null) return;
         chessGame preview = new chessGame();
         String playedUci = "";
+        String moveActor = "";
         if (record != null) {
             preview.deserializeState(record.afterStateSerialized);
             playedUci = record.playedMoveUci != null ? record.playedMoveUci : "";
+            moveActor = game.resolveMoveActorCode(record);
         } else if (startBoardSerialized != null && !startBoardSerialized.isEmpty()) {
             preview.deserializeState(startBoardSerialized);
         } else {
@@ -741,7 +765,7 @@ public class MainActivity extends AppCompatActivity {
         chessBoard3DView.setReviewPreviewActive(true);
         boolean wCheck = !preview.isFreestyleMode() && preview.isKingInCheck(true);
         boolean bCheck = !preview.isFreestyleMode() && preview.isKingInCheck(false);
-        chessBoard3DView.syncFromGame(preview.toFEN(), playedUci, wCheck, bCheck);
+        chessBoard3DView.syncFromGame(preview.toFEN(), playedUci, wCheck, bCheck, moveActor);
     }
 
     private void previewAnalysisStepOn3DBoard(String stateAfter, String playedUci, String bestUci) {
@@ -1066,9 +1090,79 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void refreshLocalProfileAndHistoryUi() {
-        uiController.setLocalProfileSnapshot(localProfileManager.getSnapshot());
+        refreshLocalProfileAndHistoryUi(false);
+    }
+
+    private void refreshLocalProfileAndHistoryUi(boolean allowProgressionToast) {
+        LocalProfileManager.ProfileSnapshot snapshot = localProfileManager.getSnapshot();
+        uiController.setLocalProfileSnapshot(snapshot);
         uiController.setLocalHistoryGames(localHistoryDb.getAllGames());
+        syncProgressionState(snapshot, allowProgressionToast);
         uiController.setRefreshTrigger(uiController.getRefreshTrigger() + 1);
+    }
+
+    private void syncProgressionState(LocalProfileManager.ProfileSnapshot snapshot, boolean allowToast) {
+        if (snapshot == null || settingsManager == null || localProfileManager == null) return;
+        PlayerProgressionSnapshot progression = ChesseraProgressionEngine.evaluate(snapshot, settingsManager);
+        boolean suppressBanner = (uiController == null) || !allowToast || uiController.isLichessFairPlayLocked();
+
+        for (AchievementMedalProgress medal : progression.getMedals()) {
+            if (medal.getUnlocked()) {
+                boolean isNewMedal = localProfileManager.markAchievementNotifiedIfNew(medal.getId());
+                if (isNewMedal && !suppressBanner && uiController.getActiveAchievementToast() == null) {
+                    uiController.setActiveAchievementToast(new AchievementToastBanner(
+                            "Medal Unlocked: " + medal.getName(),
+                            medal.getTier().getLabel() + " • +" + medal.getXpReward() + " XP",
+                            medal.getTier(),
+                            medal.getIconKind(),
+                            false
+                    ));
+                }
+            }
+        }
+
+        boolean leveledUp = localProfileManager.markLevelNotifiedIfHigher(progression.getLevel());
+        if (leveledUp && !suppressBanner) {
+            uiController.setActiveAchievementToast(new AchievementToastBanner(
+                    "Level Up! Level " + progression.getLevel(),
+                    progression.getLevelTitle() + " • " + progression.getTotalXp() + " XP",
+                    null,
+                    null,
+                    true
+            ));
+        }
+    }
+
+    private void startActivePlayTimeTicker() {
+        mainHandler.removeCallbacks(playTimeTickerRunnable);
+        if (!isPlayingGame || !isActivityInForeground || game == null || game.isGameOver()
+                || (uiController != null && uiController.isPostGameReviewMode())) {
+            lastPlayTimeTickMs = 0L;
+            return;
+        }
+        lastPlayTimeTickMs = android.os.SystemClock.elapsedRealtime();
+        mainHandler.postDelayed(playTimeTickerRunnable, PLAY_TIME_TICK_INTERVAL_MS);
+    }
+
+    private void flushActivePlayTime(boolean restartClock) {
+        if (lastPlayTimeTickMs <= 0L) {
+            if (restartClock) {
+                lastPlayTimeTickMs = android.os.SystemClock.elapsedRealtime();
+            }
+            return;
+        }
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        long elapsedSec = Math.max(0L, (nowMs - lastPlayTimeTickMs) / 1000L);
+        if (restartClock) {
+            lastPlayTimeTickMs = nowMs - ((nowMs - lastPlayTimeTickMs) % 1000L);
+        } else {
+            lastPlayTimeTickMs = 0L;
+            mainHandler.removeCallbacks(playTimeTickerRunnable);
+        }
+        if (elapsedSec > 0L) {
+            localProfileManager.addPlayTimeSeconds(elapsedSec);
+            refreshLocalProfileAndHistoryUi(true);
+        }
     }
 
     private void handleLichessRedirectIfPresent(Intent intent) {
@@ -1453,6 +1547,7 @@ public class MainActivity extends AppCompatActivity {
         uiController.setRefreshTrigger(uiController.getRefreshTrigger() + 1);
         applyGameplayOrientationForBoardMode();
         hideSystemStatusBarForGameplay();
+        startActivePlayTimeTicker();
 
         if (initialState != null && initialState.isTerminal) {
             finishLichessMatch(initialState.status, initialState.winner);
@@ -1482,6 +1577,7 @@ public class MainActivity extends AppCompatActivity {
             uiController.setTurnStatusText(chessBoardView.buildStatusText());
             uiController.bumpBoardMoveVersion();
             uiController.setHasCompletedGameAnalysis(false);
+            syncReviewUiWithGame(true);
         }
 
         if (update.isTerminal && !lichessMatchFinished) {
@@ -1519,8 +1615,10 @@ public class MainActivity extends AppCompatActivity {
         boolean isDraw = "1/2-1/2".equals(pgnResult);
         boolean whiteWon = "1-0".equals(pgnResult);
         settingsManager.recordGameOutcome(whiteWon, isDraw);
+        localProfileManager.recordBestWinStreak(settingsManager.getWinStreak());
+        flushActivePlayTime(false);
         settingsManager.recordMatchToHistory(game, description);
-        refreshLocalProfileAndHistoryUi();
+        refreshLocalProfileAndHistoryUi(true);
 
         uiController.setTurnStatusText(description);
         mainHandler.postDelayed(() -> uiController.setGameOverMessage(description), 350);
@@ -1636,6 +1734,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         isActivityInForeground = false;
+        flushActivePlayTime(false);
         super.onPause();
         if (isPlayingGame && settingsManager.isAutoSaveEnabled() && !game.isGameOver()) {
             settingsManager.saveGame(game);
@@ -1652,6 +1751,7 @@ public class MainActivity extends AppCompatActivity {
         }
         if (isPlayingGame) {
             hideSystemStatusBarForGameplay();
+            startActivePlayTimeTicker();
         }
     }
 
@@ -1737,6 +1837,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void showHomeScreen() {
         isPlayingGame = false;
+        flushActivePlayTime(false);
         aiRequestId++;
         if (lichessBoardClient != null) {
             lichessBoardClient.stopGameStreamOnly();
@@ -1799,6 +1900,7 @@ public class MainActivity extends AppCompatActivity {
         uiController.setRefreshTrigger(uiController.getRefreshTrigger() + 1);
         applyGameplayOrientationForBoardMode();
         hideSystemStatusBarForGameplay();
+        startActivePlayTimeTicker();
     }
 
     private void resumeSavedMatch() {
@@ -1851,6 +1953,7 @@ public class MainActivity extends AppCompatActivity {
         uiController.setRefreshTrigger(uiController.getRefreshTrigger() + 1);
         applyGameplayOrientationForBoardMode();
         hideSystemStatusBarForGameplay();
+        startActivePlayTimeTicker();
 
         if (!game.isGameOver() && !game.isFreestyleMode() && !game.isPassAndPlayMode() && !game.isWhiteTurn()) {
             triggerAiMove(game.toFEN());
@@ -1858,6 +1961,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void handleUndoMove() {
+        if (reviewCursorPly != -2 && !uiController.isPostGameReviewMode()) {
+            return;
+        }
         if (game.isOnlineMultiplayerMode() || uiController.isLichessFairPlayLocked()) {
             settingsManager.playClickSound();
             uiController.setTurnStatusText("Undo disabled during Lichess game");
@@ -1880,9 +1986,7 @@ public class MainActivity extends AppCompatActivity {
             uiController.setHasCompletedGameAnalysis(false);
             uiController.setTurnStatusText(chessBoardView.buildStatusText());
             uiController.bumpBoardMoveVersion();
-            if (uiController.isPostGameReviewMode()) {
-                syncReviewUiWithGame(true);
-            }
+            syncReviewUiWithGame(true);
             if (settingsManager.isAutoSaveEnabled()) {
                 settingsManager.saveGame(game);
             }
@@ -1929,6 +2033,7 @@ public class MainActivity extends AppCompatActivity {
         if (settingsManager.isAutoSaveEnabled()) {
             settingsManager.saveGame(game);
         }
+        startActivePlayTimeTicker();
         hideSystemStatusBarForGameplay();
     }
 
@@ -1946,6 +2051,7 @@ public class MainActivity extends AppCompatActivity {
         if (settingsManager.isAutoSaveEnabled()) {
             settingsManager.saveGame(game);
         }
+        startActivePlayTimeTicker();
         hideSystemStatusBarForGameplay();
 
         if ("standard".equals(targetMode) && !game.isWhiteTurn() && !game.isGameOver()) {
@@ -2046,6 +2152,8 @@ public class MainActivity extends AppCompatActivity {
             uiController.setActiveMoveSummary("Starting Position");
             uiController.setActiveMoveBadgeSymbol("");
             uiController.setActiveMoveBadgeColorHex("#81B64C");
+            uiController.setLastMoveActorTag("");
+            uiController.setLastMoveDisplayText("");
             return;
         }
 
@@ -2058,6 +2166,8 @@ public class MainActivity extends AppCompatActivity {
             uiController.setActiveMoveSummary("Start of Game (|<)");
             uiController.setActiveMoveBadgeSymbol("");
             uiController.setActiveMoveBadgeColorHex("#81B64C");
+            uiController.setLastMoveActorTag("");
+            uiController.setLastMoveDisplayText("");
             return;
         }
 
@@ -2080,9 +2190,16 @@ public class MainActivity extends AppCompatActivity {
         String san = (activeRec.sanNotation != null && !activeRec.sanNotation.isEmpty())
                 ? activeRec.sanNotation
                 : activeRec.playedMoveUci;
-        String summary = movePrefix + san + " • " + activeRec.classification;
-        if (activeRec.shouldShowBestMoveArrow() && activeRec.bestMoveUci != null && !activeRec.bestMoveUci.isEmpty()) {
-            summary += " (Best: " + activeRec.bestMoveUci + ")";
+        uiController.setLastMoveActorTag(game.resolveMoveActorCode(activeRec));
+        uiController.setLastMoveDisplayText(movePrefix + san);
+
+        boolean exposeAnalysisDetails = uiController.isPostGameReviewMode() && !uiController.isLichessFairPlayLocked();
+        String summary = movePrefix + san;
+        if (exposeAnalysisDetails) {
+            summary += " • " + activeRec.classification;
+            if (activeRec.shouldShowBestMoveArrow() && activeRec.bestMoveUci != null && !activeRec.bestMoveUci.isEmpty()) {
+                summary += " (Best: " + activeRec.bestMoveUci + ")";
+            }
         }
         uiController.setActiveMoveSummary(summary);
         uiController.setActiveMoveBadgeSymbol(activeRec.badgeSymbol != null ? activeRec.badgeSymbol : "");
@@ -2090,7 +2207,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void handleResumeFromReviewPly() {
-        if (reviewCursorPly == -2) return;
+        if (reviewCursorPly == -2 || game.isOnlineMultiplayerMode()) return;
         settingsManager.playClickSound();
         aiRequestId++;
         cancelSequentialStockfishAnalysis();
@@ -2611,9 +2728,7 @@ public class MainActivity extends AppCompatActivity {
                                     uiController.setTurnStatusText(chessBoardView.buildStatusText());
                                     uiController.bumpBoardMoveVersion();
                                     uiController.setHasCompletedGameAnalysis(false);
-                                    if (uiController.isPostGameReviewMode()) {
-                                        syncReviewUiWithGame(true);
-                                    }
+                                    syncReviewUiWithGame(true);
                                     if (settingsManager.isAutoSaveEnabled() && !game.isGameOver()) {
                                         settingsManager.saveGame(game);
                                     }

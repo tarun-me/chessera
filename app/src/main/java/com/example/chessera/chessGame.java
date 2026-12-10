@@ -292,6 +292,21 @@ public class chessGame {
         return isWhiteTurn == onlinePlayerIsWhite;
     }
 
+    /**
+     * Returns who played a recorded move from the local user's perspective:
+     * "YOU" / "OPP" in Bot and Lichess games, or "W" / "B" in Pass & Play / Freestyle.
+     */
+    public String resolveMoveActorCode(MoveAnalysisRecord rec) {
+        if (rec == null) return "";
+        if (isOnlineMultiplayerMode()) {
+            return (rec.isWhiteMove == onlinePlayerIsWhite) ? "YOU" : "OPP";
+        }
+        if (!isFreestyleMode() && !isPassAndPlayMode()) {
+            return rec.isWhiteMove ? "YOU" : "OPP";
+        }
+        return rec.isWhiteMove ? "W" : "B";
+    }
+
     public String getOnlineRoomCode() {
         return onlineRoomCode;
     }
