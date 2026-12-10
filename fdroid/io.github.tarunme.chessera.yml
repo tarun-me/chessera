@@ -1,0 +1,38 @@
+Categories:
+  - Games
+License: GPL-3.0-or-later
+AuthorName: Tarun
+WebSite: https://github.com/tarun-me/chessera
+SourceCode: https://github.com/tarun-me/chessera
+IssueTracker: https://github.com/tarun-me/chessera/issues
+Changelog: https://github.com/tarun-me/chessera/releases
+
+AutoName: Chessera
+Summary: Liquid Glass & Minimal chess app with offline bots and Lichess play
+Description: |-
+  Chessera is a clean, ad-free Android chess application featuring both a
+  translucent Liquid Glass UI and a lightweight Dark/Light Minimal mode.
+
+  Features:
+  * Full FIDE chess rules (castling, en passant, promotion, fifty-move & repetition detection)
+  * 2D vector board (8 board finishes, 9 piece designs) + offline bundled Three.js 3D board
+  * Built-in offline AI bots plus optional user-consented UCI JS engine downloads
+  * Pass & Play (with Face-to-Face 3D camera mode) and Freestyle position sandbox
+  * Lichess OAuth2 PKCE integration: matchmaking pools, online friends, direct invites & room codes
+  * Local SQLite match history, post-game move review, XP progression, and JSON settings backup
+
+RepoType: git
+Repo: https://github.com/tarun-me/chessera.git
+
+Builds:
+  - versionName: 2.7.2
+    versionCode: 7
+    commit: v2.7.2
+    subdir: app
+    gradle:
+      - fdroid
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 2.7.2
+CurrentVersionCode: 7

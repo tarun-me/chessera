@@ -163,13 +163,8 @@ public class ChessBoard3DView extends FrameLayout {
         if (html == null || html.isEmpty()) {
             return false;
         }
-        File boardDir = Board3DDownloader.getBoard3DDir(getContext());
-        if (!boardDir.exists()) {
-            boardDir.mkdirs();
-        }
         assetLoader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(getContext()))
-                .addPathHandler("/board3d/", new WebViewAssetLoader.InternalStoragePathHandler(getContext(), boardDir))
                 .build();
         String baseUrl = "https://appassets.androidplatform.net/assets/";
         sceneLoaded = true;

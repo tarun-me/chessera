@@ -766,7 +766,7 @@ fun LichessConnectionCard(
                 fontFamily = fontFamily
             )
             Text(
-                text = "Connect via OAuth2 PKCE (com.example.chessera://lichess-auth) for rated or casual Rapid & Classical matches on Lichess.org. Your token is encrypted in AndroidKeyStore.",
+                text = "Connect via OAuth2 PKCE (io.github.tarunme.chessera://lichess-auth) for rated or casual Rapid & Classical matches on Lichess.org. Your token is encrypted in AndroidKeyStore.",
                 color = secondaryText,
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,

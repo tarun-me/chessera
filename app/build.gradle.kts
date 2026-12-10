@@ -34,15 +34,31 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.chessera"
+        applicationId = "io.github.tarunme.chessera"
         minSdk = 24
         targetSdk = 37
-        versionCode = 6
-        versionName = "2.7.1"
+        versionCode = 7
+        versionName = "2.7.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
 
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "true")
+        }
+        create("fdroid") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "false")
+        }
     }
 
     signingConfigs {
@@ -89,6 +105,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

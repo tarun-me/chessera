@@ -1,0 +1,9 @@
+Chessera is an ad-free, 100% open-source Android chess app built around calm, responsive design, full FIDE rules, offline chess engines, and Lichess-powered multiplayer.
+
+Highlights:
+* Dual Visual Modes: Translucent iOS-inspired Liquid Glass UI on modern devices and a zero-lag Dark/Light Minimal UI for lower-RAM or battery-conscious phones.
+* Offline & Optional AI Engines: Built-in offline bots ready immediately, plus user-consented downloads for Lozza and Stockfish UCI engines.
+* 2D Vector & 3D WebGL Chessboards: 8 board styles, 9 piece themes, offline bundled Three.js 3D board with sculpted Staunton pieces, physical 3D capture physics, and Face-to-Face default Pass & Play camera mode.
+* Lichess Integration (Zero Proprietary SDKs): Connect via OAuth2 PKCE with AndroidKeyStore-encrypted tokens for Quick Match pools, Online Friends presence, Direct Challenges, Room Codes (CH-...), and Open Web Links.
+* Fair Play & Post-Game Review: Automatic Black board flip and fair-play engine lock during online matches, plus local SQLite history and post-game centipawn analysis.
+* Offline Settings Backup: Export and restore board styles, 3D camera, audio, haptics, and profile settings cleanly as JSON.

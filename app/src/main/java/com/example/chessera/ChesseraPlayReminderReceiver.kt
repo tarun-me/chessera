@@ -26,7 +26,7 @@ import java.util.Random
 object ChesseraPlayReminderScheduler {
 
     const val CHANNEL_ID = "chessera_daily_chess_reminder_v1"
-    const val ACTION_FIRE_PLAY_REMINDER = "com.example.chessera.ACTION_FIRE_PLAY_REMINDER"
+    const val ACTION_FIRE_PLAY_REMINDER = "io.github.tarunme.chessera.ACTION_FIRE_PLAY_REMINDER"
     const val EXTRA_SLOT_INDEX = "reminder_slot_index"
 
     private const val PREFS_REMINDERS = "chessera_play_reminders_prefs"

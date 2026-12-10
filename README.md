@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Built and maintained by <a href="https://github.com/tarun-me">@tarun-me</a> • 100% FOSS &amp; F-Droid Friendly • Android 7.0 – 17
+  Built and maintained by <a href="https://github.com/tarun-me">@tarun-me</a> • GPL-3.0-or-later FOSS • Android 7.0 – 17
 </p>
 
 ---
@@ -33,6 +33,7 @@ Most mobile chess apps lock game review behind paywalls, flood screens with clut
   - Silenced redundant click audio when switching bottom tabs and Settings/Profile sub-tabs while keeping board, capture, and check audio tactile.
 - **3D Chessboard &amp; Silky-Smooth Staunton Pieces:**
   - Replaced flat procedural geometry with smooth `SplineCurve` lathe silhouettes, sculpted Staunton Knights, mitered Bishops, crenellated Rooks, and optional drop-in `.glb` / `.stl` piece loading offline via `WebViewAssetLoader`.
+  - Bundled human-readable MIT-licensed `three.js` (`r145`) &amp; `OrbitControls.js` directly inside the APK so 3D mode works 100% offline out of the box with zero external CDN fetches.
   - Tuned `ACESFilmicToneMapping`, three-point studio lighting (warm key + hemisphere fill + cool back-rim), matte-satin ivory/walnut PBR materials, and dark felt base rings for sharp piece silhouettes on every square.
   - Added physical 3D capture animations (**Knock-Off + Dust Sparks** &amp; **Shatter Burst** with micro camera shake &amp; haptics) and made **Face-to-Face** the default 3D Pass &amp; Play camera orientation.
 - **App Logo &amp; Opening Intro Sync (`Match Board &amp; Pieces Style`):**
@@ -67,6 +68,9 @@ Building a multi-engine 2D/3D chess client with zero proprietary SDKs surfaced s
 6. **Zero-Backend Offline Settings Backup Without External Dependencies:**
    - *Problem:* Supporting full settings export/import on Android while avoiding external dependencies or JVM/Android `org.json` test issues.
    - *Fix:* Implemented a lightweight pure-Java JSON codec (`SettingsBackupCodec.java`) paired with Android Storage Access Framework (`CreateDocument` / `OpenDocument`) and full JVM unit tests.
+7. **F-Droid Compliance, Clean Namespace &amp; Self-Updater Isolation (`v2.7.2`):**
+   - *Problem:* Official F-Droid rejects `com.example.*` package IDs, flags `REQUEST_INSTALL_PACKAGES` / in-app APK updaters, embeds Google-encrypted `dependenciesInfo` metadata unless disabled, and prohibits pre-minified third-party JS (`three.min.js`) fetched or checked in without readable source.
+   - *Fix:* Renamed `applicationId` to `io.github.tarunme.chessera`, added `dependenciesInfo { includeInApk = false }`, split Gradle into `fdroid` (self-updater stripped) and `github` OTA flavors, bundled human-readable MIT `three.js` + `OrbitControls.js` offline, added an explicit UCI engine download consent dialog, added GNU GPLv3 (`LICENSE`), Fastlane metadata, and `fdroid/io.github.tarunme.chessera.yml`.
 
 ---
 
@@ -81,11 +85,17 @@ Building a multi-engine 2D/3D chess client with zero proprietary SDKs surfaced s
 
 ---
 
-## Installing &amp; Updating
+## Installing &amp; Updating (F-Droid &amp; GitHub)
 
-1. Download the latest `Chessera-v2.7.1-universal.apk` from [**GitHub Releases**](https://github.com/tarun-me/chessera/releases) and install it on your Android device.
-2. Future updates work directly inside the app via **Settings → About → Check Update** (with release notes, one-tap download, and version-skip support).
-3. *Note on upgrading from older test builds:* If Android shows *"App not installed as package appears to be invalid"*, uninstall the older mismatched-signature build first and do a clean install of `v2.7.1`.
+### Option 1 — F-Droid &amp; GitHub Pages F-Droid Repo (`v2.7.2+`)
+- **Official F-Droid Readiness:** Metadata, GNU GPLv3 license, Fastlane listing (`fastlane/metadata/android/en-US/`), and `fdroiddata` recipe ([`fdroid/io.github.tarunme.chessera.yml`](fdroid/io.github.tarunme.chessera.yml)) are ready for submission to `gitlab.com/fdroid/fdroiddata`. See [`docs/FDROID_PUBLISHING.md`](docs/FDROID_PUBLISHING.md) for the exact submission &amp; GitHub Pages steps.
+- **Self-Hosted F-Droid Repo:** Once GitHub Pages + Actions secrets are enabled, users can install and update directly inside the F-Droid client by adding:
+  `https://tarun-me.github.io/chessera/fdroid/repo`
+
+### Option 2 — Direct GitHub APK (with In-App OTA Updates)
+1. Download the latest `Chessera-v2.7.2-universal.apk` from [**GitHub Releases**](https://github.com/tarun-me/chessera/releases) and install it on your Android device.
+2. Future updates on the `github` flavor work inside the app via **Settings → About → Check Update** (with release notes, one-tap download, and version-skip support).
+3. *Note on upgrading:* Because `v2.7.2` migrated from `com.example.chessera` to `io.github.tarunme.chessera` for F-Droid compliance, uninstall any older `com.example.chessera` build after exporting your settings (**Settings → Export Settings**), install `v2.7.2`, and import your settings back.
 
 ---
 
@@ -96,13 +106,14 @@ Building a multi-engine 2D/3D chess client with zero proprietary SDKs surfaced s
    git clone https://github.com/tarun-me/chessera.git
    cd chessera
    ```
-2. Build and run unit tests (no proprietary SDKs or `google-services.json` required—offline bots, 2D/3D boards, and Lichess OAuth2 PKCE work directly out of the box):
+2. Build and run unit tests (no proprietary SDKs or `google-services.json` required—offline bots, bundled 3D board, and Lichess OAuth2 PKCE work out of the box):
    ```bash
-   ./gradlew :app:testDebugUnitTest :app:assembleDebug
+   ./gradlew :app:testFdroidDebugUnitTest :app:assembleFdroidDebug   # Clean F-Droid build
+   ./gradlew :app:testGithubDebugUnitTest :app:assembleGithubDebug   # Direct GitHub OTA build
    ```
 
 ### Publishing an Auto-Update Release (Maintainer)
-Bump `versionCode` and `versionName` in `app/build.gradle.kts`, push your commit, and push a version tag (e.g. `v2.7.1`) to trigger `.github/workflows/release.yml`, which runs unit tests, builds a universal release APK signed via repository secrets (`SIGNING_KEY_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`), and publishes the GitHub Release.
+Bump `versionCode` and `versionName` in `app/build.gradle.kts`, push your commit, and push a version tag (e.g. `v2.7.2`) to trigger both `.github/workflows/release.yml` (GitHub OTA Release) and `.github/workflows/fdroid-repo.yml` (GitHub Pages F-Droid Repo) using repository secrets (`SIGNING_KEY_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`).
 
 ---
 

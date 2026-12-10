@@ -1232,7 +1232,7 @@ fun ChesseraAboutSectionContent(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "In-App Updates",
+                    text = if (BuildConfig.ENABLE_SELF_UPDATE) "In-App Updates" else "Updates & Distribution",
                     color = primaryText,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -1240,63 +1240,69 @@ fun ChesseraAboutSectionContent(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Installed: v$versionName • Direct GitHub OTA",
+                    text = if (BuildConfig.ENABLE_SELF_UPDATE) {
+                        "Installed: v$versionName • Direct GitHub OTA"
+                    } else {
+                        "Installed: v$versionName • Managed by F-Droid"
+                    },
                     color = secondaryText,
                     fontSize = 12.sp,
                     fontFamily = fontFamily
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .liquidBouncyClick(pressedScale = 0.94f, highlightCornerRadius = 12.dp) {
-                        if (!isCheckingUpdates) {
-                            settingsManager.playClickSound()
-                            isCheckingUpdates = true
-                            updateStatusMessage = "Checking GitHub Releases..."
-                            updateStatusPositive = true
-                            aboutScope.launch {
-                                when (val res = ChesseraUpdateManager.checkForUpdates(context, manualCheck = true)) {
-                                    is UpdateCheckOutcome.UpdateAvailable -> {
-                                        isCheckingUpdates = false
-                                        updateStatusMessage = "Update ${res.release.tagName} available!"
-                                        updateStatusPositive = true
-                                        onUpdateAvailableFound(res.release)
-                                    }
-                                    is UpdateCheckOutcome.SkippedForAutoCheck -> {
-                                        isCheckingUpdates = false
-                                        updateStatusMessage = "Update ${res.release.tagName} available!"
-                                        updateStatusPositive = true
-                                        onUpdateAvailableFound(res.release)
-                                    }
-                                    is UpdateCheckOutcome.UpToDate -> {
-                                        isCheckingUpdates = false
-                                        updateStatusMessage = "You're on the latest version (v${res.installedVersion})"
-                                        updateStatusPositive = true
-                                    }
-                                    is UpdateCheckOutcome.Error -> {
-                                        isCheckingUpdates = false
-                                        updateStatusMessage = res.message
-                                        updateStatusPositive = false
+            if (BuildConfig.ENABLE_SELF_UPDATE) {
+                Box(
+                    modifier = Modifier
+                        .liquidBouncyClick(pressedScale = 0.94f, highlightCornerRadius = 12.dp) {
+                            if (!isCheckingUpdates) {
+                                settingsManager.playClickSound()
+                                isCheckingUpdates = true
+                                updateStatusMessage = "Checking GitHub Releases..."
+                                updateStatusPositive = true
+                                aboutScope.launch {
+                                    when (val res = ChesseraUpdateManager.checkForUpdates(context, manualCheck = true)) {
+                                        is UpdateCheckOutcome.UpdateAvailable -> {
+                                            isCheckingUpdates = false
+                                            updateStatusMessage = "Update ${res.release.tagName} available!"
+                                            updateStatusPositive = true
+                                            onUpdateAvailableFound(res.release)
+                                        }
+                                        is UpdateCheckOutcome.SkippedForAutoCheck -> {
+                                            isCheckingUpdates = false
+                                            updateStatusMessage = "Update ${res.release.tagName} available!"
+                                            updateStatusPositive = true
+                                            onUpdateAvailableFound(res.release)
+                                        }
+                                        is UpdateCheckOutcome.UpToDate -> {
+                                            isCheckingUpdates = false
+                                            updateStatusMessage = "You're on the latest version (v${res.installedVersion})"
+                                            updateStatusPositive = true
+                                        }
+                                        is UpdateCheckOutcome.Error -> {
+                                            isCheckingUpdates = false
+                                            updateStatusMessage = res.message
+                                            updateStatusPositive = false
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    .background(
-                        color = if (lowProcessorAmoledMode) Color(0xFFD71921) else Color(0xFF0A84FF),
-                        shape = RoundedCornerShape(12.dp)
+                        .background(
+                            color = if (lowProcessorAmoledMode) Color(0xFFD71921) else Color(0xFF0A84FF),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 13.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isCheckingUpdates) "Checking..." else "Check Update",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = fontFamily
                     )
-                    .padding(horizontal = 13.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isCheckingUpdates) "Checking..." else "Check Update",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = fontFamily
-                )
+                }
             }
         }
 

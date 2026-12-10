@@ -37,7 +37,7 @@ class ChesseraAuthValidationTest {
             LichessAuthManager.SCOPE
         )
         assertEquals(
-            "com.example.chessera://lichess-auth/callback",
+            "io.github.tarunme.chessera://lichess-auth/callback",
             LichessAuthManager.REDIRECT_URI
         )
     }
@@ -67,7 +67,7 @@ class ChesseraAuthValidationTest {
             true
         )
         assertTrue(encoded.roomCode.startsWith("CH-"))
-        assertEquals("com.example.chessera://room?code=${encoded.roomCode}", encoded.deepLinkUri)
+        assertEquals("io.github.tarunme.chessera://room?code=${encoded.roomCode}", encoded.deepLinkUri)
 
         val decodedDirect = LichessRoomManager.decodeRoomCode(encoded.roomCode)
         assertNotNull(decodedDirect)

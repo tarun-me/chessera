@@ -1,0 +1,1 @@
+Liquid Glass & Minimal chess app with offline AI bots and Lichess multiplayer

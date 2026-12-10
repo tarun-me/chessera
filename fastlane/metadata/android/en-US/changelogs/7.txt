@@ -1,0 +1,5 @@
+• Renamed package ID to io.github.tarunme.chessera for official F-Droid inclusion compatibility
+• Separated F-Droid distribution build without REQUEST_INSTALL_PACKAGES or GitHub self-updater
+• Bundled human-readable MIT Three.js & OrbitControls offline inside the APK (zero 3D CDN downloads)
+• Added explicit consent & license disclosure dialog before downloading optional UCI JS bots
+• Added GNU GPLv3 license, Fastlane metadata, and GitHub Pages F-Droid repository support

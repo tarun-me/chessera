@@ -38,8 +38,8 @@ public class LichessAuthManager {
     private static final String TAG = "LichessAuthManager";
 
     public static final String LICHESS_BASE_URL = "https://lichess.org";
-    public static final String CLIENT_ID = "com.example.chessera";
-    public static final String REDIRECT_SCHEME = "com.example.chessera";
+    public static final String CLIENT_ID = "io.github.tarunme.chessera";
+    public static final String REDIRECT_SCHEME = "io.github.tarunme.chessera";
     public static final String REDIRECT_HOST = "lichess-auth";
     public static final String REDIRECT_URI = REDIRECT_SCHEME + "://" + REDIRECT_HOST + "/callback";
     public static final String ROOM_HOST = "room";

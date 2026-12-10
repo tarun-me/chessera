@@ -31,7 +31,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run Unit Tests
-        run: ./gradlew :app:testDebugUnitTest
+        run: ./gradlew :app:testFdroidDebugUnitTest :app:testGithubDebugUnitTest
 
       - name: Restore release signing keystore
         id: check_signing
@@ -53,7 +53,7 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease
+        run: ./gradlew :app:assembleGithubRelease
 
       - name: Rename Universal APK for OTA Updater
         if: steps.check_signing.outputs.signed == 'true'
@@ -61,7 +61,7 @@ jobs:
         run: |
           TAG="${{ github.event.inputs.tag_name || github.ref_name }}"
           APK_OUT="Chessera-${TAG}-universal.apk"
-          FOUND_APK=$(find app/build/outputs/apk/release -name "*.apk" ! -name "*-unsigned.apk" | head -n 1)
+          FOUND_APK=$(find app/build/outputs/apk/github/release -name "*.apk" ! -name "*-unsigned.apk" | head -n 1)
           if [ -z "$FOUND_APK" ]; then
             echo "Error: Signed release APK not found."
             exit 1

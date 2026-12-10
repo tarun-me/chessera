@@ -470,6 +470,7 @@ fun ChesseraLiquidGlassApp(
     var showExitAppConfirmModal by remember { mutableStateOf(false) }
     var showFirstUndoWarningModal by remember { mutableStateOf(false) }
     var pendingDeleteEngineSpec by remember { mutableStateOf<EngineDownloader.EngineSpec?>(null) }
+    var pendingDownloadConsentEngineSpec by remember { mutableStateOf<EngineDownloader.EngineSpec?>(null) }
     var pendingDeleteBoard3D by remember { mutableStateOf(false) }
     var activeAnalysisRecords by remember { mutableStateOf<List<chessGame.MoveAnalysisRecord>?>(null) }
     val authContext = LocalContext.current
@@ -529,7 +530,7 @@ fun ChesseraLiquidGlassApp(
         selectedAchievementMedal != null
 
     LaunchedEffect(showOpeningAnimation) {
-        if (!showOpeningAnimation && !hasCheckedStartupUpdateSession) {
+        if (BuildConfig.ENABLE_SELF_UPDATE && !showOpeningAnimation && !hasCheckedStartupUpdateSession) {
             hasCheckedStartupUpdateSession = true
             delay(1400L)
             if (!controller.isPlayingGame) {
@@ -733,6 +734,7 @@ fun ChesseraLiquidGlassApp(
         !showOpeningAnimation &&
         !showExitAppConfirmModal &&
         pendingDeleteEngineSpec == null &&
+        pendingDownloadConsentEngineSpec == null &&
         !pendingDeleteBoard3D &&
         !isNavAnimating
     val latestSwipeNavAllowed by rememberUpdatedState(isSwipeNavAllowed)
@@ -983,6 +985,11 @@ fun ChesseraLiquidGlassApp(
                 settingsManager.playClickSound()
                 ChesseraUpdateManager.cancelActiveDownload()
                 pendingAppUpdateRelease = null
+                true
+            }
+            pendingDownloadConsentEngineSpec != null -> {
+                settingsManager.playClickSound()
+                pendingDownloadConsentEngineSpec = null
                 true
             }
             showAiPickerModal && !controller.isPlayingGame -> {
@@ -1332,7 +1339,17 @@ fun ChesseraLiquidGlassApp(
                     pausedDownloadProgressText = controller.pausedDownloadProgressText,
                     pausedDownloadProgressFraction = controller.pausedDownloadProgressFraction,
                     engineCatalogVersion = controller.engineCatalogVersion,
-                    onDownloadEngine = { engId -> controller.onDownloadChessEngine(engId) },
+                    onDownloadEngine = { engId ->
+                        val spec = EngineDownloader.findEngineById(engId)
+                        if (!spec.isBuiltIn &&
+                            !EngineDownloader.isEngineInstalled(authContext, spec) &&
+                            controller.pausedDownloadEngineId != engId
+                        ) {
+                            pendingDownloadConsentEngineSpec = spec
+                        } else {
+                            controller.onDownloadChessEngine(engId)
+                        }
+                    },
                     onPauseEngine = { engId -> controller.onPauseChessEngine(engId) },
                     onRequestDeleteEngine = { spec -> pendingDeleteEngineSpec = spec },
                     isBoard3DInstalled = controller.isBoard3DInstalled,
@@ -2308,7 +2325,15 @@ fun ChesseraLiquidGlassApp(
                         controller.onSelectChessEngine(engId)
                     },
                     onDownloadEngine = { engId ->
-                        controller.onDownloadChessEngine(engId)
+                        val spec = EngineDownloader.findEngineById(engId)
+                        if (!spec.isBuiltIn &&
+                            !EngineDownloader.isEngineInstalled(authContext, spec) &&
+                            controller.pausedDownloadEngineId != engId
+                        ) {
+                            pendingDownloadConsentEngineSpec = spec
+                        } else {
+                            controller.onDownloadChessEngine(engId)
+                        }
                     },
                     onPauseEngine = { engId ->
                         controller.onPauseChessEngine(engId)
@@ -2431,6 +2456,24 @@ fun ChesseraLiquidGlassApp(
                         settingsManager.playClickSound()
                         pendingDeleteEngineSpec = null
                         controller.onDeleteChessEngine(specToDelete.id)
+                    }
+                )
+            }
+
+            // Explicit F-Droid Consent Dialog Before Downloading Optional External UCI Engines
+            pendingDownloadConsentEngineSpec?.let { specToDownload ->
+                AppleEngineDownloadConsentSheet(
+                    backdrop = chromeBackdrop,
+                    spec = specToDownload,
+                    fontFamily = fontFamily,
+                    onCancel = {
+                        settingsManager.playClickSound()
+                        pendingDownloadConsentEngineSpec = null
+                    },
+                    onConfirmDownload = {
+                        settingsManager.playClickSound()
+                        pendingDownloadConsentEngineSpec = null
+                        controller.onDownloadChessEngine(specToDownload.id)
                     }
                 )
             }
@@ -5534,6 +5577,7 @@ fun SettingsTabContent(
 
                         Spacer(modifier = Modifier.width(10.dp))
 
+                        val is3DBundled = remember(context) { Board3DDownloader.isBundledInApk(context) }
                         if (isDownloadingBoard3D || isBoard3DPaused) {
                             AppleDownloadActionButton(
                                 isDownloading = isDownloadingBoard3D,
@@ -5549,6 +5593,16 @@ fun SettingsTabContent(
                                     settingsManager.playClickSound()
                                     onPauseBoard3D()
                                 }
+                            )
+                        } else if (is3DBundled) {
+                            Text(
+                                text = "Built-in",
+                                color = if (isLight) Color(0xFF15803D) else Color(0xFF30D158),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = fontFamily,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         } else if (installedNow) {
                             Row(
@@ -9797,6 +9851,141 @@ fun AppleDeleteBotConfirmSheet(
                     ) {
                         Text(
                             text = "Delete Bot",
+                            color = Color.White,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = fontFamily
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Explicit F-Droid-friendly user consent modal before downloading optional open-source UCI engines.
+ */
+@Composable
+fun AppleEngineDownloadConsentSheet(
+    backdrop: Backdrop,
+    spec: EngineDownloader.EngineSpec,
+    fontFamily: FontFamily,
+    onCancel: () -> Unit,
+    onConfirmDownload: () -> Unit
+) {
+    val isNothingMinimal = LocalLowProcessorAmoledMode.current
+    val isLight = isNothingLightTheme()
+    val useInvertedGlass = !isNothingMinimal
+    val dividerColor = if (isLight) Color(0xFFD8D8E0) else Color.White.copy(alpha = 0.16f)
+    val licenseName = if (spec.id == EngineDownloader.ENGINE_ID_LOZZA) "MIT License" else "GNU GPL v3"
+    val sizeMbLabel = if (spec.estimatedSizeKb >= 1024) {
+        String.format(Locale.US, "~%.1f MB", spec.estimatedSizeKb / 1024.0)
+    } else {
+        "~${spec.estimatedSizeKb} KB"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.36f))
+            .blockBackgroundTouches()
+            .padding(horizontal = 30.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        CompositionLocalProvider(LocalInvertedModalGlass provides useInvertedGlass) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .ios26LiquidGlass(
+                        backdrop = backdrop,
+                        shape = RoundedCornerShape(26.dp),
+                        cornerRadius = 26.dp,
+                        tintColor = Color(0xFF0A84FF),
+                        blurRadius = 16.dp,
+                        refractionHeight = 10.dp,
+                        refractionAmount = 18.dp,
+                        isDarkModal = true
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Download ${spec.displayName}?",
+                        color = uiPrimaryText(),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = fontFamily,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text(
+                        text = "Built-in bots run completely offline. Downloading this optional open-source UCI engine ($licenseName • $sizeMbLabel) fetches JavaScript engine code from:\n${spec.downloadUrl}",
+                        color = uiSecondaryText(),
+                        fontSize = 12.sp,
+                        fontFamily = fontFamily,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 17.sp
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(dividerColor)
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .liquidBouncyClick(pressedScale = 0.94f, highlightCornerRadius = 16.dp, onClick = onCancel)
+                            .background(
+                                color = if (useInvertedGlass) Color(0xFF0E0E13).copy(alpha = 0.60f) else uiChipBg(),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .then(
+                                if (useInvertedGlass) Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
+                                else Modifier
+                            )
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            color = if (isNothingMinimal) uiPrimaryText() else Color(0xFF4AA8FF),
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = fontFamily
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .liquidBouncyClick(pressedScale = 0.94f, highlightCornerRadius = 16.dp, onClick = onConfirmDownload)
+                            .background(
+                                color = Color(0xFF0A84FF),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Download",
                             color = Color.White,
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.Bold,

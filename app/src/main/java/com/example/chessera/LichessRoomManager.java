@@ -193,7 +193,7 @@ public class LichessRoomManager {
         String candidate = rawInput.trim();
         if (candidate.isEmpty()) return null;
 
-        // Support pasting full share text or com.example.chessera://room?code=CH-...
+        // Support pasting full share text or io.github.tarunme.chessera://room?code=CH-...
         int codeQueryIdx = candidate.indexOf("code=");
         if (codeQueryIdx >= 0) {
             String after = candidate.substring(codeQueryIdx + 5);
